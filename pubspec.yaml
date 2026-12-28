@@ -1,0 +1,37 @@
+name: devil_fire_war
+description: "Devil Fire War - Portrait Merge & Tower Defense Game"
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  cupertino_icons: ^1.0.8
+  shared_preferences: ^2.3.2
+  audioplayers: ^6.1.0
+  webview_flutter: ^4.10.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/art/weapons/
+    - assets/art/demons/
+    - assets/art/bosses/
+    - assets/art/menu/
+    - assets/art/loot/
+    - assets/art/defence/
+    - assets/art/brand/
+    - assets/art/scenes/
+    - assets/art/motion/
+    - assets/art/ui/
+    - assets/audio/
+    - assets/html/
