@@ -1,6 +1,7 @@
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import '../core/runtime_kit/audio_lease_bus.dart';
 
 enum GameSfx {
   forge,
@@ -17,17 +18,26 @@ enum GameSfx {
 }
 
 class AudioService {
-  AudioService({this.enabledForPlatform = true});
+  AudioService({
+    this.enabledForPlatform = true,
+    AudioLeaseBus? leaseBus,
+  }) : _leaseBus = leaseBus ?? AudioLeaseBus.shared;
 
   final bool enabledForPlatform;
+  final AudioLeaseBus _leaseBus;
   final List<AudioPlayer> _sfxPool = <AudioPlayer>[];
   AudioPlayer? _bgmPlayer;
   int _poolIndex = 0;
   bool _initialized = false;
   bool _bgmPlaying = false;
+  bool _appPaused = false;
+  bool _musicListenerAttached = false;
   bool _musicEnabled = false;
   bool _soundEnabled = true;
   bool _hapticEnabled = true;
+
+  @visibleForTesting
+  bool get shouldPlayBgm => !_appPaused && _leaseBus.canEmitBgm;
 
   static const Map<GameSfx, String> _sfxFiles = {
     GameSfx.forge: 'audio/sfx_forge.wav',
@@ -51,7 +61,11 @@ class AudioService {
     _soundEnabled = sound;
     _musicEnabled = music;
     _hapticEnabled = haptic;
-    if (!enabledForPlatform || _initialized) return;
+    _leaseBus.setUserOptIn(_musicEnabled);
+    if (!enabledForPlatform || _initialized) {
+      _attachMusicListener();
+      return;
+    }
     _initialized = true;
     try {
       for (int i = 0; i < 6; i++) {
@@ -62,11 +76,28 @@ class AudioService {
       _bgmPlayer = AudioPlayer();
       await _bgmPlayer!.setReleaseMode(ReleaseMode.loop);
       await _bgmPlayer!.setVolume(0.32);
-      if (_musicEnabled) {
+      if (shouldPlayBgm) {
         await _startBgm();
       }
+      _attachMusicListener();
     } catch (e) {
+      _attachMusicListener();
       debugPrint('AudioService init skipped: $e');
+    }
+  }
+
+  void _attachMusicListener() {
+    if (_musicListenerAttached) return;
+    _musicListenerAttached = true;
+    _leaseBus.addListener(_syncBgmPlayback);
+  }
+
+  void _syncBgmPlayback() {
+    if (!enabledForPlatform || _bgmPlayer == null) return;
+    if (shouldPlayBgm) {
+      _startBgm();
+    } else {
+      _stopBgm();
     }
   }
 
@@ -79,11 +110,8 @@ class AudioService {
     _hapticEnabled = haptic;
     if (_musicEnabled != music) {
       _musicEnabled = music;
-      if (_musicEnabled) {
-        _startBgm();
-      } else {
-        _stopBgm();
-      }
+      _leaseBus.setUserOptIn(_musicEnabled);
+      _syncBgmPlayback();
     }
   }
 
@@ -104,13 +132,13 @@ class AudioService {
   }
 
   void onAppPaused() {
+    _appPaused = true;
     _stopBgm();
   }
 
   void onAppResumed() {
-    if (_musicEnabled) {
-      _startBgm();
-    }
+    _appPaused = false;
+    _syncBgmPlayback();
   }
 
   void playSfx(GameSfx sfx, {double volume = 0.72}) {
@@ -148,6 +176,10 @@ class AudioService {
   }
 
   Future<void> dispose() async {
+    if (_musicListenerAttached) {
+      _leaseBus.removeListener(_syncBgmPlayback);
+      _musicListenerAttached = false;
+    }
     for (final p in _sfxPool) {
       try {
         await p.dispose();

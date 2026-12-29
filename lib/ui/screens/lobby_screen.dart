@@ -46,12 +46,23 @@ class _LobbyScreenState extends State<LobbyScreen>
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
-    final reducedMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final mq = MediaQuery.maybeOf(context);
+    final reducedMotion = mq?.disableAnimations ?? false;
+    final padding = mq?.padding ?? EdgeInsets.zero;
+    final viewH = mq?.size.height ?? GameConstants.logicalHeight;
+    final usableH = viewH - padding.top - padding.bottom;
+    final compact = usableH < 810;
+
+    final topBarContentH = compact ? 64.0 : 70.0;
+    final bannerH = compact ? 76.0 : 88.0;
+    final bannerW = bannerH * (306.0 / 90.0);
+    final defendBtnH = compact ? 60.0 : 66.0;
+    final navIconSize = compact ? 46.0 : 52.0;
 
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Citadel Lobby Background (66_lobby)
+        // Citadel Lobby Background (66_lobby) - full bleed edge-to-edge
         Image.asset(
           GameConstants.artPaths[66],
           fit: BoxFit.cover,
@@ -60,340 +71,380 @@ class _LobbyScreenState extends State<LobbyScreen>
         // Ambient Embers
         const AmbientEmbersOverlay(),
 
-        // Top HUD Bar
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          height: 74,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0xF5140924), Color(0xBD2A103B)],
+        // Responsive Vertical Shell
+        Column(
+          children: [
+            // Top HUD Bar (gradient extends seamlessly behind status bar / notch)
+            Container(
+              padding: EdgeInsets.only(top: padding.top),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xF5140924), Color(0xBD2A103B)],
+                ),
+                border: Border(
+                  bottom: BorderSide(color: Color(0xFFD39350), width: 2),
+                ),
               ),
-              border: Border(
-                bottom: BorderSide(color: Color(0xFFD39350), width: 2),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  child: SizedBox(
+                    height: topBarContentH,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          // Avatar & Player Name
+                          GestureDetector(
+                            onTap: c.openProfile,
+                            behavior: HitTestBehavior.opaque,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 162),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 44,
+                                    height: 44,
+                                    padding: const EdgeInsets.all(2),
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: const Color(0xFF28113A),
+                                      border: Border.all(
+                                        color: GamePalette.borderGold,
+                                        width: 2,
+                                      ),
+                                    ),
+                                    child: ClipOval(
+                                      child: Image.asset(
+                                        GameConstants.artPaths[c.profile.avatar],
+                                        fit: BoxFit.contain,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Flexible(
+                                    child: Text(
+                                      c.profile.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: GamePalette.textCream,
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w900,
+                                        shadows: [
+                                          Shadow(color: Colors.black, offset: Offset(0, 2), blurRadius: 3),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+
+                          // Coin Wallet
+                          CoinPill(gold: c.profile.gold, onTap: c.openRecords),
+
+                          // Settings Gear
+                          GestureDetector(
+                            onTap: c.openSettings,
+                            behavior: HitTestBehavior.opaque,
+                            child: Padding(
+                              padding: const EdgeInsets.all(4),
+                              child: Image.asset(
+                                GameConstants.artPaths[49],
+                                width: 42,
+                                height: 42,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                // Avatar & Player Name
-                GestureDetector(
-                  onTap: c.openProfile,
-                  behavior: HitTestBehavior.opaque,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 162),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          padding: const EdgeInsets.all(2),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: const Color(0xFF28113A),
-                            border: Border.all(
-                              color: GamePalette.borderGold,
-                              width: 2,
+
+            // Middle Flexible Stage: Logo, Left/Right Icon Shortcuts, Floating Hero + Halo
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final stageH = constraints.maxHeight;
+                      final logoH = (stageH * 0.25).clamp(96.0, 144.0);
+                      final logoW = logoH * (244.0 / 144.0);
+                      final heroBoxH = (stageH * 0.50).clamp(176.0, 268.0);
+                      final heroScale = heroBoxH / 268.0;
+                      final shortcutTop = (logoH + (stageH * 0.03)).clamp(104.0, 168.0);
+                      final shortcutIconSize = stageH < 440 ? 48.0 : 56.0;
+
+                      return Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          // Breathing Logo
+                          Positioned(
+                            top: (stageH * 0.02).clamp(6.0, 14.0),
+                            left: 0,
+                            right: 0,
+                            child: IgnorePointer(
+                              child: AnimatedBuilder(
+                                animation: _logoCtrl,
+                                builder: (context, child) {
+                                  final t = reducedMotion
+                                      ? 0.0
+                                      : Curves.easeInOut.transform(_logoCtrl.value);
+                                  return Transform.translate(
+                                    offset: Offset(0, t * 5.0),
+                                    child: child,
+                                  );
+                                },
+                                child: Image.asset(
+                                  GameConstants.artPaths[63],
+                                  width: logoW,
+                                  height: logoH,
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
                             ),
                           ),
-                          child: ClipOval(
-                            child: Image.asset(
-                              GameConstants.artPaths[c.profile.avatar],
-                              fit: BoxFit.contain,
+
+                          // Central Floating Hero + Expanding Runic Halo
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: -14 * heroScale,
+                            height: heroBoxH,
+                            child: IgnorePointer(
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  if (!reducedMotion)
+                                    AnimatedBuilder(
+                                      animation: _haloCtrl,
+                                      builder: (context, _) {
+                                        return Positioned(
+                                          top: 186 * heroScale,
+                                          child: CustomPaint(
+                                            size: Size(290 * heroScale, 94 * heroScale),
+                                            painter: _CircularRipplePainter(_haloCtrl.value),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  AnimatedBuilder(
+                                    animation: _heroCtrl,
+                                    builder: (context, child) {
+                                      final t = reducedMotion
+                                          ? 0.5
+                                          : Curves.easeInOut.transform(_heroCtrl.value);
+                                      final dy = -11.0 * heroScale * t;
+                                      final angle = (-2.0 + 4.0 * t) * math.pi / 180.0;
+                                      final scale = 1.0 + 0.04 * t;
+                                      return Transform.translate(
+                                        offset: Offset(0, dy),
+                                        child: Transform.rotate(
+                                          angle: angle,
+                                          child: Transform.scale(
+                                            scale: scale,
+                                            child: child,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    child: Image.asset(
+                                      GameConstants.artPaths[61],
+                                      width: 263 * heroScale,
+                                      height: 260 * heroScale,
+                                      fit: BoxFit.contain,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 7),
-                        Flexible(
-                          child: Text(
-                            c.profile.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: GamePalette.textCream,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w900,
-                              shadows: [
-                                Shadow(color: Colors.black, offset: Offset(0, 2), blurRadius: 3),
+
+                          // Left & Right Lobby Icon Shortcuts
+                          Positioned(
+                            top: shortcutTop,
+                            left: 12,
+                            right: 12,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Column(
+                                  children: [
+                                    _LobbyIconBtn(
+                                      artIndex: 45,
+                                      label: 'Daily',
+                                      size: shortcutIconSize,
+                                      badge: !c.dailyClaimedToday,
+                                      onTap: c.openDaily,
+                                    ),
+                                    SizedBox(height: stageH < 440 ? 10 : 14),
+                                    _LobbyIconBtn(
+                                      artIndex: 46,
+                                      label: 'Wheel',
+                                      size: shortcutIconSize,
+                                      badge: c.wheelFreeCooldownRemainingSec == 0 ||
+                                          c.profile.pendingWheelIndex != null,
+                                      onTap: c.openWheel,
+                                    ),
+                                  ],
+                                ),
+                                Column(
+                                  children: [
+                                    _LobbyIconBtn(
+                                      artIndex: 50,
+                                      label: 'Help',
+                                      size: shortcutIconSize,
+                                      onTap: c.openHelp,
+                                    ),
+                                    SizedBox(height: stageH < 440 ? 10 : 14),
+                                    _LobbyIconBtn(
+                                      artIndex: 52,
+                                      label: 'Trials',
+                                      size: shortcutIconSize,
+                                      onTap: c.openTrials,
+                                    ),
+                                  ],
+                                ),
                               ],
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                // Coin Wallet
-                CoinPill(gold: c.profile.gold, onTap: c.openRecords),
-
-                // Settings Gear
-                GestureDetector(
-                  onTap: c.openSettings,
-                  behavior: HitTestBehavior.opaque,
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Image.asset(
-                      GameConstants.artPaths[49],
-                      width: 42,
-                      height: 42,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        // Breathing Logo (y=86, h=142)
-        Positioned(
-          top: 86,
-          left: 0,
-          right: 0,
-          child: IgnorePointer(
-            child: AnimatedBuilder(
-              animation: _logoCtrl,
-              builder: (context, child) {
-                final t = reducedMotion ? 0.0 : Curves.easeInOut.transform(_logoCtrl.value);
-                return Transform.translate(
-                  offset: Offset(0, t * 5.0),
-                  child: child,
-                );
-              },
-              child: Image.asset(
-                GameConstants.artPaths[63],
-                width: 244,
-                height: 144,
-                fit: BoxFit.contain,
-              ),
-            ),
-          ),
-        ),
-
-        // Left & Right Lobby Icon Shortcuts (y=244)
-        Positioned(
-          top: 244,
-          left: 12,
-          right: 12,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Column(
-                children: [
-                  _LobbyIconBtn(
-                    artIndex: 45,
-                    label: 'Daily',
-                    badge: !c.dailyClaimedToday,
-                    onTap: c.openDaily,
-                  ),
-                  const SizedBox(height: 14),
-                  _LobbyIconBtn(
-                    artIndex: 46,
-                    label: 'Wheel',
-                    badge: c.wheelFreeCooldownRemainingSec == 0 ||
-                        c.profile.pendingWheelIndex != null,
-                    onTap: c.openWheel,
-                  ),
-                ],
-              ),
-              Column(
-                children: [
-                  _LobbyIconBtn(
-                    artIndex: 50,
-                    label: 'Help',
-                    onTap: c.openHelp,
-                  ),
-                  const SizedBox(height: 14),
-                  _LobbyIconBtn(
-                    artIndex: 52,
-                    label: 'Trials',
-                    onTap: c.openTrials,
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-
-        // Central Floating Hero + Expanding Runic Halo (y=382)
-        Positioned(
-          top: 382,
-          left: 0,
-          right: 0,
-          height: 268,
-          child: IgnorePointer(
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                // Expanding circular perspective ripple rings beneath hero's feet
-                if (!reducedMotion)
-                  AnimatedBuilder(
-                    animation: _haloCtrl,
-                    builder: (context, _) {
-                      return Positioned(
-                        top: 186,
-                        child: CustomPaint(
-                          size: const Size(290, 94),
-                          painter: _CircularRipplePainter(_haloCtrl.value),
-                        ),
+                        ],
                       );
                     },
                   ),
-
-                // Floating & breathing Imp Hero (61_hero)
-                AnimatedBuilder(
-                  animation: _heroCtrl,
-                  builder: (context, child) {
-                    final t = reducedMotion ? 0.5 : Curves.easeInOut.transform(_heroCtrl.value);
-                    final dy = -11.0 * t;
-                    final angle = (-2.0 + 4.0 * t) * math.pi / 180.0;
-                    final scale = 1.0 + 0.04 * t;
-                    return Transform.translate(
-                      offset: Offset(0, dy),
-                      child: Transform.rotate(
-                        angle: angle,
-                        child: Transform.scale(
-                          scale: scale,
-                          child: child,
-                        ),
-                      ),
-                    );
-                  },
-                  child: Image.asset(
-                    GameConstants.artPaths[61],
-                    width: 263,
-                    height: 260,
-                    fit: BoxFit.contain,
-                  ),
                 ),
-              ],
-            ),
-          ),
-        ),
-
-        // Bottom Challenge Zone (height 294)
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: 296,
-          child: Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Color(0x0018091F),
-                  Color(0xF518091F),
-                  Color(0xFF14071B),
-                ],
-                stops: [0.0, 0.25, 1.0],
               ),
             ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                // Era Decorative Banner (64_banner)
-                SizedBox(
-                  width: 306,
-                  height: 90,
-                  child: Stack(
-                    alignment: Alignment.center,
+
+            // Bottom Challenge Zone (gradient extends seamlessly into bottom safe area)
+            Container(
+              width: double.infinity,
+              padding: EdgeInsets.only(top: compact ? 8 : 14, bottom: padding.bottom + 8),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0x0018091F),
+                    Color(0xF518091F),
+                    Color(0xFF14071B),
+                  ],
+                  stops: [0.0, 0.25, 1.0],
+                ),
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Image.asset(
-                        GameConstants.artPaths[64],
-                        width: 306,
-                        height: 90,
-                        fit: BoxFit.fill,
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: Text(
-                          c.currentEraTitle,
-                          style: const TextStyle(
-                            fontFamily: 'Georgia',
-                            fontSize: 22,
-                            fontWeight: FontWeight.w900,
-                            color: GamePalette.textGold,
-                            shadows: [
-                              Shadow(
-                                color: Color(0xFF420810),
-                                offset: Offset(0, 2),
-                                blurRadius: 3,
+                      // Era Decorative Banner (64_banner)
+                      SizedBox(
+                        width: bannerW,
+                        height: bannerH,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            Image.asset(
+                              GameConstants.artPaths[64],
+                              width: bannerW,
+                              height: bannerH,
+                              fit: BoxFit.fill,
+                            ),
+                            Padding(
+                              padding: EdgeInsets.only(top: compact ? 8 : 10),
+                              child: Text(
+                                c.currentEraTitle,
+                                style: TextStyle(
+                                  fontFamily: 'Georgia',
+                                  fontSize: compact ? 20 : 22,
+                                  fontWeight: FontWeight.w900,
+                                  color: GamePalette.textGold,
+                                  shadows: const [
+                                    Shadow(
+                                      color: Color(0xFF420810),
+                                      offset: Offset(0, 2),
+                                      blurRadius: 3,
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      Text(
+                        'WAVE ${c.profile.wave}   /   ${c.currentWaveMode.label.toUpperCase()}',
+                        style: const TextStyle(
+                          color: Color(0xFFFFE895),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 2.6,
+                          shadows: [
+                            Shadow(color: Colors.black, offset: Offset(0, 2), blurRadius: 4),
+                          ],
+                        ),
+                      ),
+
+                      SizedBox(height: compact ? 8 : 10),
+
+                      FireButton(
+                        label: 'DEFEND',
+                        width: 290,
+                        height: defendBtnH,
+                        fontSize: compact ? 24 : 26,
+                        borderRadius: 24,
+                        shimmer: true,
+                        onTap: c.startBattle,
+                      ),
+
+                      SizedBox(height: compact ? 8 : 12),
+
+                      // Bottom Navigation: Shop, Collection, Records
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          children: [
+                            _LobbyIconBtn(
+                              artIndex: 48,
+                              label: 'Shop',
+                              size: navIconSize,
+                              onTap: c.openShop,
+                            ),
+                            _LobbyIconBtn(
+                              artIndex: 47,
+                              label: 'Collection',
+                              size: navIconSize,
+                              onTap: () => c.openCollection(tab: 0),
+                            ),
+                            _LobbyIconBtn(
+                              artIndex: 51,
+                              label: 'Records',
+                              size: navIconSize,
+                              onTap: c.openRecords,
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
                 ),
-
-                Text(
-                  'WAVE ${c.profile.wave}   /   ${c.currentWaveMode.label.toUpperCase()}',
-                  style: const TextStyle(
-                    color: Color(0xFFFFE895),
-                    fontSize: 13,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 2.6,
-                    shadows: [
-                      Shadow(color: Colors.black, offset: Offset(0, 2), blurRadius: 4),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 10),
-
-                FireButton(
-                  label: 'DEFEND',
-                  width: 290,
-                  height: 68,
-                  fontSize: 26,
-                  borderRadius: 24,
-                  shimmer: true,
-                  onTap: c.startBattle,
-                ),
-
-                const SizedBox(height: 12),
-
-                // Bottom Navigation: Shop, Collection, Records
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      _LobbyIconBtn(
-                        artIndex: 48,
-                        label: 'Shop',
-                        size: 52,
-                        onTap: c.openShop,
-                      ),
-                      _LobbyIconBtn(
-                        artIndex: 47,
-                        label: 'Collection',
-                        size: 52,
-                        onTap: () => c.openCollection(tab: 0),
-                      ),
-                      _LobbyIconBtn(
-                        artIndex: 51,
-                        label: 'Records',
-                        size: 52,
-                        onTap: c.openRecords,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
       ],
     );

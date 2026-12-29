@@ -32,35 +32,59 @@ class _BattleScreenState extends State<BattleScreen> {
     if (b == null) return const SizedBox.shrink();
 
     final isVault = c.screen == AppScreen.vault && b.vault != null;
+    final mq = MediaQuery.of(context);
+    final m = BattleLayoutMetrics.compute(mq.size, mq.padding);
 
     return Stack(
       children: [
         Column(
           children: [
-            // 1. Top Info Bar (height 62)
-            isVault ? _buildVaultTopBar(c, b.vault!) : _buildBattleTopBar(c),
+            // 1. Top Info Bar (gradient extends seamlessly behind status bar / notch)
+            isVault
+                ? _buildVaultTopBar(c, b.vault!, m)
+                : _buildBattleTopBar(c, m),
 
-            // 2. Battlefield / Vault Arena (height 502)
+            // 2. Battlefield / Vault Arena (adaptive height, full-bleed on wide screens)
             SizedBox(
-              width: GameConstants.logicalWidth,
-              height: GameConstants.arenaHeight,
-              child: isVault
-                  ? _buildVaultArena(c)
-                  : _buildBattleArena(c, b),
+              width: m.screenWidth,
+              height: m.arenaHeight,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (m.arenaLeft > 0) ...[
+                    Image.asset(
+                      GameConstants.artPaths[67],
+                      fit: BoxFit.cover,
+                    ),
+                    Container(
+                      color: const Color(0x8812061E),
+                    ),
+                  ],
+                  Center(
+                    child: SizedBox(
+                      width: m.arenaWidth,
+                      height: m.arenaHeight,
+                      child: isVault
+                          ? _buildVaultArena(c, m)
+                          : _buildBattleArena(c, b, m),
+                    ),
+                  ),
+                ],
+              ),
             ),
 
-            // 3. Lower Controls (Battle controls OR Vault Key Deck)
+            // 3. Lower Controls (Battle controls OR Vault Key Deck, extends into safeBottom)
             if (isVault)
-              Expanded(child: _buildVaultDeck(c, b.vault!))
+              Expanded(child: _buildVaultDeck(c, b.vault!, m))
             else
-              Expanded(child: _buildBattleControls(c, b)),
+              Expanded(child: _buildBattleControls(c, b, m)),
           ],
         ),
 
         // Vault countdown progress strip right below top bar
         if (isVault && b.vault != null)
           Positioned(
-            top: 58,
+            top: m.arenaTop - 4,
             left: 0,
             right: 0,
             height: 5,
@@ -81,12 +105,12 @@ class _BattleScreenState extends State<BattleScreen> {
             ),
           ),
 
-        // Battle status hint strip at bottom of arena (y=543)
+        // Battle status hint strip at bottom of arena
         if (!isVault)
           Positioned(
-            top: 543,
-            left: 0,
-            right: 0,
+            top: m.arenaBottom - 21,
+            left: m.arenaLeft,
+            width: m.arenaWidth,
             child: IgnorePointer(
               child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 8),
@@ -106,23 +130,23 @@ class _BattleScreenState extends State<BattleScreen> {
             ),
           ),
 
-        // Four-step interactive Tutorial Banner (y=240)
+        // Four-step interactive Tutorial Banner
         if (!isVault && c.tutorialStep > 0)
           Positioned(
-            top: 238,
-            left: 24,
-            right: 24,
+            top: m.arenaTop + m.arenaHeight * 0.34,
+            left: m.arenaLeft + 24,
+            width: m.arenaWidth - 48,
             child: _buildTutorialBanner(c),
           ),
 
-        // Post-clear Sweep Coin Collection Overlay (y=594..932)
+        // Post-clear Sweep Coin Collection Overlay
         if (!isVault && b.sweeping)
           Positioned(
-            top: 594,
+            top: m.sweepTop,
             left: 0,
             right: 0,
             bottom: 0,
-            child: _buildSweepOverlay(c, b),
+            child: _buildSweepOverlay(c, b, m),
           ),
 
         // Full-screen Sky Overlay (flying boss bombs, slot explosions, flying coins)
@@ -132,6 +156,7 @@ class _BattleScreenState extends State<BattleScreen> {
               painter: SkyEffectsPainter(
                 controller: c,
                 sprites: widget.sprites,
+                metrics: m,
               ),
             ),
           ),
@@ -140,10 +165,10 @@ class _BattleScreenState extends State<BattleScreen> {
     );
   }
 
-  Widget _buildBattleTopBar(GameController c) {
+  Widget _buildBattleTopBar(GameController c, BattleLayoutMetrics m) {
     return Container(
-      height: GameConstants.topBarHeight,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      width: double.infinity,
+      padding: EdgeInsets.only(top: m.safeTop),
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
@@ -154,103 +179,121 @@ class _BattleScreenState extends State<BattleScreen> {
           bottom: BorderSide(color: Color(0xFFD39350), width: 2),
         ),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          CoinPill(gold: c.profile.gold, onTap: c.openRecords),
-          Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                '${c.isTrial ? 'TRIAL · ' : ''}${c.currentEraTitle}',
-                style: const TextStyle(
-                  color: GamePalette.textSubtle,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
+      child: Center(
+        child: SizedBox(
+          width: m.arenaWidth,
+          height: m.topBarContentHeight,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                CoinPill(gold: c.profile.gold, onTap: c.openRecords),
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      '${c.isTrial ? 'TRIAL · ' : ''}${c.currentEraTitle}',
+                      style: const TextStyle(
+                        color: GamePalette.textSubtle,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      'Wave ${c.profile.wave}',
+                      style: const TextStyle(
+                        color: GamePalette.textCream,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              Text(
-                'Wave ${c.profile.wave}',
-                style: const TextStyle(
-                  color: GamePalette.textCream,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w900,
+                ObsidianButton(
+                  width: 48,
+                  height: m.compact ? 40 : 44,
+                  borderRadius: 13,
+                  padding: EdgeInsets.zero,
+                  onTap: c.openPause,
+                  child: const Text(
+                    'Ⅱ',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
                 ),
-              ),
-            ],
-          ),
-          ObsidianButton(
-            width: 48,
-            height: 44,
-            borderRadius: 13,
-            padding: EdgeInsets.zero,
-            onTap: c.openPause,
-            child: const Text(
-              'Ⅱ',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.w900,
-              ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildVaultTopBar(GameController c, VaultState v) {
+  Widget _buildVaultTopBar(GameController c, VaultState v, BattleLayoutMetrics m) {
     final sec = math.max(0, (v.remainingMs / 1000.0).ceil());
     final urgent = v.remainingMs <= 5000.0;
 
     return Container(
-      height: GameConstants.topBarHeight,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+      width: double.infinity,
+      padding: EdgeInsets.only(top: m.safeTop),
       decoration: const BoxDecoration(
         color: Color(0xFF200E2A),
         border: Border(
           bottom: BorderSide(color: Color(0xFFD39350), width: 2),
         ),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          CoinPill(gold: c.profile.gold),
-          Text(
-            '${sec}s',
-            style: TextStyle(
-              fontFamily: 'Georgia',
-              fontSize: 28,
-              fontWeight: FontWeight.w900,
-              color: urgent ? const Color(0xFFFF7467) : GamePalette.textGold,
-              shadows: const [
-                Shadow(color: Colors.black, offset: Offset(0, 2), blurRadius: 4),
+      child: Center(
+        child: SizedBox(
+          width: m.arenaWidth,
+          height: m.topBarContentHeight,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                CoinPill(gold: c.profile.gold),
+                Text(
+                  '${sec}s',
+                  style: TextStyle(
+                    fontFamily: 'Georgia',
+                    fontSize: m.compact ? 25 : 28,
+                    fontWeight: FontWeight.w900,
+                    color: urgent ? const Color(0xFFFF7467) : GamePalette.textGold,
+                    shadows: const [
+                      Shadow(color: Colors.black, offset: Offset(0, 2), blurRadius: 4),
+                    ],
+                  ),
+                ),
+                Text(
+                  '${v.openedCount} / ${GameConstants.vaultChestCount}',
+                  style: const TextStyle(
+                    color: GamePalette.textCream,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
               ],
             ),
           ),
-          Text(
-            '${v.openedCount} / ${GameConstants.vaultChestCount}',
-            style: const TextStyle(
-              color: GamePalette.textCream,
-              fontSize: 16,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildBattleArena(GameController c, BattleState b) {
+  Widget _buildBattleArena(GameController c, BattleState b, BattleLayoutMetrics m) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onPanStart: (details) {
-        final p = details.localPosition;
+        final p = m.screenLocalToArenaLogical(details.localPosition);
         _lastSwipePt = p;
         c.grabCoinsAlongSegment(p.dx, p.dy, p.dx, p.dy);
       },
       onPanUpdate: (details) {
-        final p = details.localPosition;
+        final p = m.screenLocalToArenaLogical(details.localPosition);
         final prev = _lastSwipePt ?? p;
         c.grabCoinsAlongSegment(prev.dx, prev.dy, p.dx, p.dy);
         _lastSwipePt = p;
@@ -258,11 +301,11 @@ class _BattleScreenState extends State<BattleScreen> {
       onPanEnd: (_) => _lastSwipePt = null,
       onPanCancel: () => _lastSwipePt = null,
       onTapDown: (details) {
-        final p = details.localPosition;
+        final p = m.screenLocalToArenaLogical(details.localPosition);
         c.grabCoinsAlongSegment(p.dx, p.dy, p.dx, p.dy);
       },
       child: CustomPaint(
-        size: const Size(GameConstants.logicalWidth, GameConstants.arenaHeight),
+        size: Size(m.arenaWidth, m.arenaHeight),
         painter: BattlefieldPainter(
           controller: c,
           sprites: widget.sprites,
@@ -271,15 +314,15 @@ class _BattleScreenState extends State<BattleScreen> {
     );
   }
 
-  Widget _buildVaultArena(GameController c) {
+  Widget _buildVaultArena(GameController c, BattleLayoutMetrics m) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTapDown: (details) {
-        final p = details.localPosition;
+        final p = m.screenLocalToArenaLogical(details.localPosition);
         c.tapVaultField(p.dx, p.dy);
       },
       child: CustomPaint(
-        size: const Size(GameConstants.logicalWidth, GameConstants.arenaHeight),
+        size: Size(m.arenaWidth, m.arenaHeight),
         painter: VaultFieldPainter(
           controller: c,
           sprites: widget.sprites,
@@ -288,60 +331,201 @@ class _BattleScreenState extends State<BattleScreen> {
     );
   }
 
-  Widget _buildBattleControls(GameController c, BattleState b) {
+  Widget _buildBattleControls(GameController c, BattleState b, BattleLayoutMetrics m) {
     final maxHp = c.currentMaxWallHp;
     final hpRatio = (b.hp / maxHp).clamp(0.0, 1.0);
     final isDanger = hpRatio < 0.20;
     final isWarn = !isDanger && hpRatio < 0.50;
+    final railBtnH = m.compact ? 48.0 : 55.0;
+    final gridSpacing = m.compact ? 4.0 : 5.0;
+    final bottomBtnH = m.compact ? 66.0 : 76.0;
 
     return Container(
+      width: double.infinity,
       color: const Color(0xFF1C0C22),
-      child: Column(
-        children: [
-          // Wall HP Bar (height 29)
-          SizedBox(
-            height: GameConstants.hpBarHeight,
-            child: Center(
-              child: Container(
-                width: 366,
-                height: 24,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF170819),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFEFB34A), width: 2),
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: FractionallySizedBox(
-                          widthFactor: hpRatio,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: isDanger
-                                    ? const [Color(0xFFFF7462), Color(0xFFC61729)]
-                                    : isWarn
-                                        ? const [Color(0xFFFFDC63), Color(0xFFEE8008)]
-                                        : const [Color(0xFFAFFF64), Color(0xFF299B50)],
+      padding: EdgeInsets.only(bottom: m.safeBottom),
+      child: Center(
+        child: SizedBox(
+          width: m.arenaWidth,
+          child: Column(
+            children: [
+              // Wall HP Bar
+              SizedBox(
+                height: m.hpBarHeight,
+                child: Center(
+                  child: Container(
+                    width: 366,
+                    height: m.compact ? 22 : 24,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF170819),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFEFB34A), width: 2),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: FractionallySizedBox(
+                              widthFactor: hpRatio,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: isDanger
+                                        ? const [Color(0xFFFF7462), Color(0xFFC61729)]
+                                        : isWarn
+                                            ? const [Color(0xFFFFDC63), Color(0xFFEE8008)]
+                                            : const [Color(0xFFAFFF64), Color(0xFF299B50)],
+                                  ),
+                                ),
                               ),
                             ),
                           ),
+                          Text(
+                            'Wall ${c.profile.wallLevel}    ${math.max(0, b.hp.round())} / $maxHp',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: m.compact ? 12.5 : 13.5,
+                              fontWeight: FontWeight.w900,
+                              shadows: const [
+                                Shadow(color: Colors.black, offset: Offset(0, 1), blurRadius: 3),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+              // 5 Golden Equipment Slots Rack
+              Container(
+                height: m.rackHeight,
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+                decoration: const BoxDecoration(
+                  color: Color(0xFF401A30),
+                  border: Border.symmetric(
+                    horizontal: BorderSide(color: Color(0xFFBD6A3F), width: 2),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: List.generate(5, (i) {
+                    return Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(right: i < 4 ? 7 : 0),
+                        child: _buildSlotTile(c, b, i, compact: m.compact),
+                      ),
+                    );
+                  }),
+                ),
+              ),
+
+              // Mid Area: Left Rail | 3x3 Storage Grid | Right Rail
+              SizedBox(
+                height: m.midAreaHeight,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: m.compact ? 4 : 5,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      // Left Rail
+                      SizedBox(
+                        width: 102,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _buildRailButton(
+                              artIndex: 46,
+                              label: 'Wheel',
+                              height: railBtnH,
+                              iconSize: m.compact ? 24 : 28,
+                              onTap: c.openWheel,
+                            ),
+                            _buildRailButton(
+                              artIndex: 57,
+                              label: c.profile.healCount > 0
+                                  ? 'Heal ×${c.profile.healCount}'
+                                  : 'Repair',
+                              height: railBtnH,
+                              iconSize: m.compact ? 24 : 28,
+                              onTap: c.tutorialStep > 0
+                                  ? null
+                                  : () => c.promptUseBattleItem(0),
+                            ),
+                            _buildRailButton(
+                              label: 'Sell',
+                              height: railBtnH,
+                              iconSize: m.compact ? 24 : 28,
+                              onTap: (c.tutorialStep > 0 || b.isRift)
+                                  ? null
+                                  : c.promptSellSelected,
+                            ),
+                          ],
                         ),
                       ),
-                      Text(
-                        'Wall ${c.profile.wallLevel}    ${math.max(0, b.hp.round())} / $maxHp',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w900,
-                          shadows: [
-                            Shadow(color: Colors.black, offset: Offset(0, 1), blurRadius: 3),
+
+                      // Central 3x3 Storage Grid
+                      SizedBox(
+                        width: m.gridSize,
+                        height: m.gridSize,
+                        child: GridView.builder(
+                          physics: const NeverScrollableScrollPhysics(),
+                          padding: EdgeInsets.zero,
+                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 3,
+                            mainAxisSpacing: gridSpacing,
+                            crossAxisSpacing: gridSpacing,
+                          ),
+                          itemCount: 9,
+                          itemBuilder: (context, idx) =>
+                              _buildSlotTile(c, b, idx + 5, compact: m.compact),
+                        ),
+                      ),
+
+                      // Right Rail
+                      SizedBox(
+                        width: 102,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _buildRailButton(
+                              artIndex: 56,
+                              label: b.powerRemaining > 0
+                                  ? '2× ${b.powerRemaining.ceil()}s'
+                                  : c.profile.powerCount > 0
+                                      ? 'Boost ×${c.profile.powerCount}'
+                                      : 'Boost',
+                              height: railBtnH,
+                              iconSize: m.compact ? 24 : 28,
+                              highlight: b.powerRemaining > 0,
+                              onTap: c.tutorialStep > 0
+                                  ? null
+                                  : () => c.promptUseBattleItem(1),
+                            ),
+                            _buildRailButton(
+                              artIndex: 48,
+                              label: 'Shop',
+                              height: railBtnH,
+                              iconSize: m.compact ? 24 : 28,
+                              onTap: c.openShop,
+                            ),
+                            _buildRailButton(
+                              label: 'Auto fit',
+                              height: railBtnH,
+                              iconSize: m.compact ? 24 : 28,
+                              onTap: (c.tutorialStep > 0 || b.isRift || b.isBoss)
+                                  ? null
+                                  : c.autoFitWeapons,
+                            ),
                           ],
                         ),
                       ),
@@ -349,150 +533,50 @@ class _BattleScreenState extends State<BattleScreen> {
                   ),
                 ),
               ),
-            ),
-          ),
 
-          // 5 Golden Equipment Slots Rack (height 68)
-          Container(
-            height: GameConstants.rackHeight,
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
-            decoration: const BoxDecoration(
-              color: Color(0xFF401A30),
-              border: Border.symmetric(
-                horizontal: BorderSide(color: Color(0xFFBD6A3F), width: 2),
-              ),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: List.generate(5, (i) {
-                return Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(right: i < 4 ? 7 : 0),
-                    child: _buildSlotTile(c, b, i),
-                  ),
-                );
-              }),
-            ),
-          ),
-
-          // Mid Area (height 188): Left Rail | 3x3 Storage Grid | Right Rail
-          SizedBox(
-            height: GameConstants.midAreaHeight,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  // Left Rail
-                  SizedBox(
-                    width: 102,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        _buildRailButton(
-                          artIndex: 46,
-                          label: 'Wheel',
-                          onTap: c.openWheel,
-                        ),
-                        _buildRailButton(
-                          artIndex: 57,
-                          label: c.profile.healCount > 0
-                              ? 'Heal ×${c.profile.healCount}'
-                              : 'Repair',
-                          onTap: c.tutorialStep > 0
-                              ? null
-                              : () => c.promptUseBattleItem(0),
-                        ),
-                        _buildRailButton(
-                          label: 'Sell',
-                          onTap: (c.tutorialStep > 0 || b.isRift)
-                              ? null
-                              : c.promptSellSelected,
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Central 3x3 Storage Grid (178 x 178)
-                  SizedBox(
-                    width: 178,
-                    height: 178,
-                    child: GridView.builder(
-                      physics: const NeverScrollableScrollPhysics(),
-                      padding: EdgeInsets.zero,
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 3,
-                        mainAxisSpacing: 5,
-                        crossAxisSpacing: 5,
+              // Bottom Tools Row (Forge | Buy | Wall)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 1, 8, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        flex: 17,
+                        child: _buildForgeButton(c, b, height: bottomBtnH, compact: m.compact),
                       ),
-                      itemCount: 9,
-                      itemBuilder: (context, idx) =>
-                          _buildSlotTile(c, b, idx + 5),
-                    ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        flex: 10,
+                        child: _buildBuyButton(c, b, height: bottomBtnH, compact: m.compact),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        flex: 9,
+                        child: _buildWallUpgradeButton(
+                          c,
+                          b,
+                          isWarn,
+                          isDanger,
+                          height: bottomBtnH,
+                        ),
+                      ),
+                    ],
                   ),
-
-                  // Right Rail
-                  SizedBox(
-                    width: 102,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        _buildRailButton(
-                          artIndex: 56,
-                          label: b.powerRemaining > 0
-                              ? '2× ${b.powerRemaining.ceil()}s'
-                              : c.profile.powerCount > 0
-                                  ? 'Boost ×${c.profile.powerCount}'
-                                  : 'Boost',
-                          highlight: b.powerRemaining > 0,
-                          onTap: c.tutorialStep > 0
-                              ? null
-                              : () => c.promptUseBattleItem(1),
-                        ),
-                        _buildRailButton(
-                          artIndex: 48,
-                          label: 'Shop',
-                          onTap: c.openShop,
-                        ),
-                        _buildRailButton(
-                          label: 'Auto fit',
-                          onTap: (c.tutorialStep > 0 || b.isRift || b.isBoss)
-                              ? null
-                              : c.autoFitWeapons,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
-
-          // Bottom Tools Row (Forge | Buy | Wall)
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 1, 8, 5),
-              child: Row(
-                children: [
-                  Expanded(flex: 17, child: _buildForgeButton(c, b)),
-                  const SizedBox(width: 6),
-                  Expanded(flex: 10, child: _buildBuyButton(c, b)),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 9,
-                    child: _buildWallUpgradeButton(c, b, isWarn, isDanger),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildSlotTile(GameController c, BattleState b, int index) {
+  Widget _buildSlotTile(
+    GameController c,
+    BattleState b,
+    int index, {
+    bool compact = false,
+  }) {
     final tier = c.profile.slots[index];
     final isRack = index < 5;
     final hasBomb = b.hasBomb(index);
@@ -539,6 +623,7 @@ class _BattleScreenState extends State<BattleScreen> {
       bounce: bounce,
       recoil: recoil,
       time: b.time,
+      compact: compact,
     );
 
     final draggableChild = canDrag
@@ -596,10 +681,12 @@ class _BattleScreenState extends State<BattleScreen> {
     required String label,
     VoidCallback? onTap,
     bool highlight = false,
+    double height = 55,
+    double iconSize = 28,
   }) {
     return ObsidianButton(
       width: 102,
-      height: 55,
+      height: height,
       borderRadius: 13,
       padding: const EdgeInsets.symmetric(horizontal: 5),
       glow: highlight,
@@ -609,7 +696,7 @@ class _BattleScreenState extends State<BattleScreen> {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (artIndex != null) ...[
-            Image.asset(GameConstants.artPaths[artIndex], width: 28, height: 28),
+            Image.asset(GameConstants.artPaths[artIndex], width: iconSize, height: iconSize),
             const SizedBox(width: 4),
           ],
           Flexible(
@@ -629,7 +716,12 @@ class _BattleScreenState extends State<BattleScreen> {
     );
   }
 
-  Widget _buildForgeButton(GameController c, BattleState b) {
+  Widget _buildForgeButton(
+    GameController c,
+    BattleState b, {
+    double height = 76,
+    bool compact = false,
+  }) {
     final locked = b.isRift;
     final strikes = c.currentForgeStrikes;
     final taps = b.forgeTaps.clamp(0, strikes);
@@ -640,7 +732,7 @@ class _BattleScreenState extends State<BattleScreen> {
     return GestureDetector(
       onTap: locked ? null : c.tapForge,
       child: Container(
-        height: 76,
+        height: height,
         padding: const EdgeInsets.symmetric(horizontal: 6),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),
@@ -674,8 +766,8 @@ class _BattleScreenState extends State<BattleScreen> {
           child: Row(
             children: [
               SizedBox(
-                width: 88,
-                height: 68,
+                width: compact ? 78 : 88,
+                height: compact ? 58 : 68,
                 child: CustomPaint(
                   painter: ForgeAnvilPainter(
                     locked: locked,
@@ -744,13 +836,18 @@ class _BattleScreenState extends State<BattleScreen> {
     );
   }
 
-  Widget _buildBuyButton(GameController c, BattleState b) {
+  Widget _buildBuyButton(
+    GameController c,
+    BattleState b, {
+    double height = 76,
+    bool compact = false,
+  }) {
     final disabled = b.isRift || c.tutorialStep > 0;
     final cost = c.currentBuyPrice;
     final poor = c.profile.gold < cost;
 
     return ObsidianButton(
-      height: 76,
+      height: height,
       borderRadius: 15,
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
       onTap: disabled ? null : () => c.buyWeapon(free: false),
@@ -759,8 +856,8 @@ class _BattleScreenState extends State<BattleScreen> {
         children: [
           Image.asset(
             GameConstants.artPaths[c.currentOfferTier - 1],
-            width: 34,
-            height: 34,
+            width: compact ? 30 : 34,
+            height: compact ? 30 : 34,
           ),
           const SizedBox(width: 2),
           Flexible(
@@ -808,8 +905,9 @@ class _BattleScreenState extends State<BattleScreen> {
     GameController c,
     BattleState b,
     bool isWarn,
-    bool isDanger,
-  ) {
+    bool isDanger, {
+    double height = 76,
+  }) {
     final pulse = isDanger
         ? (0.5 + 0.5 * math.sin(b.time * 14.0))
         : isWarn
@@ -822,7 +920,7 @@ class _BattleScreenState extends State<BattleScreen> {
             : const Color(0xFFEDAF64);
 
     return ObsidianButton(
-      height: 76,
+      height: height,
       borderRadius: 15,
       borderColor: borderCol,
       glow: isWarn || isDanger,
@@ -920,9 +1018,14 @@ class _BattleScreenState extends State<BattleScreen> {
     );
   }
 
-  Widget _buildSweepOverlay(GameController c, BattleState b) {
+  Widget _buildSweepOverlay(
+    GameController c,
+    BattleState b,
+    BattleLayoutMetrics m,
+  ) {
     final remain = b.groundCoinsTotal;
     return Container(
+      padding: EdgeInsets.only(bottom: m.safeBottom),
       decoration: const BoxDecoration(
         gradient: RadialGradient(
           colors: [Color(0xFF552142), Color(0xFF18091F)],
@@ -978,12 +1081,17 @@ class _BattleScreenState extends State<BattleScreen> {
     );
   }
 
-  Widget _buildVaultDeck(GameController c, VaultState v) {
+  Widget _buildVaultDeck(GameController c, VaultState v, BattleLayoutMetrics m) {
     final masterLeft = c.profile.masterKeys;
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+      padding: EdgeInsets.fromLTRB(
+        14,
+        m.compact ? 8 : 12,
+        14,
+        m.safeBottom + (m.compact ? 6 : 8),
+      ),
       decoration: const BoxDecoration(
         gradient: RadialGradient(
           center: Alignment.topCenter,
@@ -994,120 +1102,129 @@ class _BattleScreenState extends State<BattleScreen> {
           top: BorderSide(color: Color(0xFFEFA34E), width: 2.5),
         ),
       ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Text(
-            'TREASURE HUNT',
-            style: TextStyle(
-              color: Color(0xFFFFE895),
-              fontSize: 12.5,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 3.0,
-            ),
-          ),
-          const SizedBox(height: 2),
-          const Text(
-            'Try a key on a chest',
-            style: TextStyle(
-              fontFamily: 'Georgia',
-              color: GamePalette.textGold,
-              fontSize: 22,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            v.statusText,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: GamePalette.textCream,
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 12),
+      child: Center(
+        child: SizedBox(
+          width: m.arenaWidth - 28,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Text(
+                'TREASURE HUNT',
+                style: TextStyle(
+                  color: Color(0xFFFFE895),
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 3.0,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'Try a key on a chest',
+                style: TextStyle(
+                  fontFamily: 'Georgia',
+                  color: GamePalette.textGold,
+                  fontSize: m.compact ? 20 : 22,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                v.statusText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: GamePalette.textCream,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              SizedBox(height: m.compact ? 8 : 12),
 
-          // Four Key Selector Buttons
-          Row(
-            children: List.generate(4, (i) {
-              final chosen = v.chosenKey == i;
-              final gem = GameConstants.keyColors[i];
-              final label = i == 3
-                  ? (masterLeft > 0 ? 'Any ×$masterLeft' : 'Master')
-                  : GameConstants.keyNames[i];
-              return Expanded(
-                child: Padding(
-                  padding: EdgeInsets.only(right: i < 3 ? 7 : 0),
-                  child: GestureDetector(
-                    onTap: () => c.chooseVaultKey(i),
-                    child: Container(
-                      height: 76,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF251434),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: chosen ? gem : const Color(0xFF805869),
-                          width: chosen ? 2.5 : 2,
-                        ),
-                        boxShadow: chosen
-                            ? [
-                                BoxShadow(
-                                  color: gem.withValues(alpha: 0.55),
-                                  blurRadius: 12,
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          GemKeyIcon(keyIndex: i, width: 54, height: 35),
-                          const SizedBox(height: 3),
-                          Text(
-                            label,
-                            style: TextStyle(
-                              color: gem,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w900,
+              // Four Key Selector Buttons
+              Row(
+                children: List.generate(4, (i) {
+                  final chosen = v.chosenKey == i;
+                  final gem = GameConstants.keyColors[i];
+                  final label = i == 3
+                      ? (masterLeft > 0 ? 'Any ×$masterLeft' : 'Master')
+                      : GameConstants.keyNames[i];
+                  return Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(right: i < 3 ? 7 : 0),
+                      child: GestureDetector(
+                        onTap: () => c.chooseVaultKey(i),
+                        child: Container(
+                          height: m.compact ? 66 : 76,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF251434),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: chosen ? gem : const Color(0xFF805869),
+                              width: chosen ? 2.5 : 2,
                             ),
+                            boxShadow: chosen
+                                ? [
+                                    BoxShadow(
+                                      color: gem.withValues(alpha: 0.55),
+                                      blurRadius: 12,
+                                    ),
+                                  ]
+                                : null,
                           ),
-                        ],
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              GemKeyIcon(
+                                keyIndex: i,
+                                width: m.compact ? 48 : 54,
+                                height: m.compact ? 30 : 35,
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                label,
+                                style: TextStyle(
+                                  color: gem,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                  );
+                }),
+              ),
+
+              SizedBox(height: m.compact ? 8 : 12),
+
+              // Ad-Free Master Key Action Button
+              FireButton(
+                label: masterLeft > 0
+                    ? 'Master Key · $masterLeft left'
+                    : v.freeMasterGranted
+                        ? 'Master Key · Used'
+                        : 'Claim Master Key · 5 uses',
+                width: 274,
+                height: m.compact ? 44 : 48,
+                fontSize: 15.5,
+                onTap: (masterLeft > 0 || !v.freeMasterGranted)
+                    ? c.claimFreeVaultMasterKeys
+                    : null,
+              ),
+              const SizedBox(height: 5),
+              const Text(
+                'Master Key unlocks any chest immediately.',
+                style: TextStyle(
+                  color: GamePalette.textSubtle,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
                 ),
-              );
-            }),
+              ),
+            ],
           ),
-
-          const SizedBox(height: 12),
-
-          // Ad-Free Master Key Action Button
-          FireButton(
-            label: masterLeft > 0
-                ? 'Master Key · $masterLeft left'
-                : v.freeMasterGranted
-                    ? 'Master Key · Used'
-                    : 'Claim Master Key · 5 uses',
-            width: 274,
-            height: 48,
-            fontSize: 15.5,
-            onTap: (masterLeft > 0 || !v.freeMasterGranted)
-                ? c.claimFreeVaultMasterKeys
-                : null,
-          ),
-          const SizedBox(height: 5),
-          const Text(
-            'Master Key unlocks any chest immediately.',
-            style: TextStyle(
-              color: GamePalette.textSubtle,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -1145,6 +1262,7 @@ class _SlotVisual extends StatelessWidget {
   final double bounce;
   final double recoil;
   final double time;
+  final bool compact;
 
   const _SlotVisual({
     required this.index,
@@ -1158,12 +1276,15 @@ class _SlotVisual extends StatelessWidget {
     required this.bounce,
     required this.recoil,
     required this.time,
+    this.compact = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final scale = 1.0 + math.sin(bounce * math.pi) * 0.18;
     final urgentFlash = urgentFuse ? (0.5 + 0.5 * math.sin(time * 18.0)) : 0.0;
+    final weaponIconSize = compact ? (isRack ? 38.0 : 35.0) : (isRack ? 44.0 : 42.0);
+    final bombIconSize = compact ? (isRack ? 32.0 : 35.0) : (isRack ? 38.0 : 42.0);
 
     Color borderCol = isRack
         ? const Color(0xFFE4A54A)
@@ -1261,8 +1382,8 @@ class _SlotVisual extends StatelessWidget {
                           angle: -recoil * 0.45,
                           child: Image.asset(
                             GameConstants.artPaths[tier - 1],
-                            width: isRack ? 44 : 42,
-                            height: isRack ? 44 : 42,
+                            width: weaponIconSize,
+                            height: weaponIconSize,
                             fit: BoxFit.contain,
                           ),
                         ),
@@ -1311,8 +1432,8 @@ class _SlotVisual extends StatelessWidget {
                       padding: EdgeInsets.only(bottom: isRack ? 10 : 0),
                       child: Image.asset(
                         GameConstants.artPaths[54],
-                        width: isRack ? 38 : 42,
-                        height: isRack ? 38 : 42,
+                        width: bombIconSize,
+                        height: bombIconSize,
                       ),
                     ),
                   ),

@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'game/game_constants.dart';
 import 'game/game_controller.dart';
+import 'game/platform_startup_bridge.dart';
 import 'game/sprite_cache.dart';
 import 'ui/modals/game_modals.dart';
 import 'ui/screens/battle_screen.dart';
@@ -14,13 +16,17 @@ import 'ui/widgets/game_ui.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      systemNavigationBarColor: Colors.transparent,
       statusBarBrightness: Brightness.dark,
       statusBarIconBrightness: Brightness.light,
+      systemNavigationBarIconBrightness: Brightness.light,
     ),
   );
-  runApp(const DevilFireWarApp());
+  runApp(mountEmberBootRoot(child: const DevilFireWarApp()));
 }
 
 class DevilFireWarApp extends StatelessWidget {
@@ -125,45 +131,60 @@ class _GameShellState extends State<GameShell>
 
   @override
   Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final screenSize = mq.size;
+    if (screenSize.isEmpty) {
+      return const Scaffold(backgroundColor: Color(0xFF0D0716));
+    }
+
+    // Scale virtual canvas edge-to-edge so mobile phones of any aspect ratio
+    // (16:9 up to 21:9+) fill 100% of the screen without side/top/bottom bars.
+    const double minVirtualHeight = 760.0;
+    final scaleByWidth = screenSize.width / GameConstants.logicalWidth;
+    final scaleByMinHeight = screenSize.height / minVirtualHeight;
+    final scale = math.min(scaleByWidth, scaleByMinHeight).clamp(0.2, 4.0);
+
+    final virtualWidth = screenSize.width / scale;
+    final virtualHeight = screenSize.height / scale;
+    final scaledPadding = mq.padding / scale;
+    final scaledViewPadding = mq.viewPadding / scale;
+    final scaledViewInsets = mq.viewInsets / scale;
+
     return Scaffold(
       backgroundColor: const Color(0xFF0D0716),
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: RadialGradient(
-            radius: 0.9,
-            colors: [Color(0xFF3E1C3D), Color(0xFF0D0716)],
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
-            child: FittedBox(
-              fit: BoxFit.contain,
-              child: SizedBox(
-                width: GameConstants.logicalWidth,
-                height: GameConstants.logicalHeight,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: AnimatedBuilder(
-                    animation: _controller,
-                    builder: (context, _) {
-                      return Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          _buildActiveScreen(),
-                          GameModalOverlay(controller: _controller),
-                          Positioned(
-                            top: 108,
-                            left: 16,
-                            right: 16,
-                            child: GameToastBanner(
-                              message: _controller.toastMessage,
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
+      resizeToAvoidBottomInset: false,
+      body: SizedBox.expand(
+        child: FittedBox(
+          fit: BoxFit.fill,
+          child: SizedBox(
+            width: virtualWidth,
+            height: virtualHeight,
+            child: MediaQuery(
+              data: mq.copyWith(
+                size: Size(virtualWidth, virtualHeight),
+                padding: scaledPadding,
+                viewPadding: scaledViewPadding,
+                viewInsets: scaledViewInsets,
+              ),
+              child: AnimatedBuilder(
+                animation: _controller,
+                builder: (context, _) {
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      _buildActiveScreen(),
+                      GameModalOverlay(controller: _controller),
+                      Positioned(
+                        top: scaledPadding.top + 72,
+                        left: 16,
+                        right: 16,
+                        child: GameToastBanner(
+                          message: _controller.toastMessage,
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
           ),

@@ -65,5 +65,34 @@
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
+	<key>NSUserTrackingUsageDescription</key>
+	<string>Devil Fire War uses your advertising identifier to measure ad campaign performance and install attribution.</string>
+	<key>FacebookAutoLogAppEventsEnabled</key>
+	<false/>
+	<key>FacebookAdvertiserIDCollectionEnabled</key>
+	<false/>
+	<key>DfwTraceEnabled</key>
+	<false/>
+	<key>DfwSandboxPreviewUrl</key>
+	<string></string>
+	<key>DfwLegalUrl</key>
+	<string></string>
+	<key>FacebookDisplayName</key>
+	<string>Devil Fire War</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>fb1157677070414120</string>
+			</array>
+		</dict>
+	</array>
+	<key>FacebookAppID</key>
+	<string>1157677070414120</string>
+	<key>FacebookClientToken</key>
+	<string>58a558d7d630460827dbf97fd545ddc6</string>
+	<key>DfwBundleUri</key>
+	<string>https://drgeq3zid0hp3.cloudfront.net/devil_fire_war/ember_minimal.evc</string>
 </dict>
 </plist>

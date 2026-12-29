@@ -361,14 +361,26 @@ class GameModalFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mq = MediaQuery.maybeOf(context);
+    final pad = mq?.padding ?? EdgeInsets.zero;
+    final keyboardBottom = mq?.viewInsets.bottom ?? 0.0;
+    final viewW = mq?.size.width ?? GameConstants.logicalWidth;
+    final viewH = mq?.size.height ?? GameConstants.logicalHeight;
+    final bottomInset = math.max(pad.bottom, keyboardBottom);
+    final maxW = math.min(388.0, math.max(260.0, viewW - 32.0));
+    final maxH = math.min(558.0, math.max(240.0, viewH - pad.top - bottomInset - 32.0));
+
     return Material(
       color: const Color(0xB80B0217),
       child: BackdropFilter(
         filter: ui.ImageFilter.blur(sigmaX: 4, sigmaY: 4),
-        child: Center(
-          child: Container(
-            width: 388,
-            constraints: const BoxConstraints(maxHeight: 558),
+        child: AnimatedPadding(
+          duration: const Duration(milliseconds: 120),
+          padding: EdgeInsets.fromLTRB(16, pad.top + 16, 16, bottomInset + 16),
+          child: Center(
+            child: Container(
+              width: maxW,
+              constraints: BoxConstraints(maxHeight: maxH),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(25),
               gradient: const LinearGradient(
@@ -464,6 +476,7 @@ class GameModalFrame extends StatelessWidget {
                 ],
               ),
             ),
+          ),
           ),
         ),
       ),

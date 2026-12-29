@@ -38,31 +38,39 @@ class _StartScreenState extends State<StartScreen>
 
   @override
   Widget build(BuildContext context) {
-    final reducedMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final mq = MediaQuery.maybeOf(context);
+    final reducedMotion = mq?.disableAnimations ?? false;
+    final padding = mq?.padding ?? EdgeInsets.zero;
+    final viewH = mq?.size.height ?? GameConstants.logicalHeight;
+    final usableH = viewH - padding.top - padding.bottom;
+    final compact = usableH < 790;
+    final logoHeight = (usableH * 0.23).clamp(150.0, 214.0);
+    final logoWidth = logoHeight * (332.0 / 214.0);
 
     return Container(
       color: const Color(0xFF190A2B),
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // 2:3 Splash hero artwork with subtle Ken Burns camera drift
-          AnimatedBuilder(
-            animation: _bgCtrl,
-            builder: (context, child) {
-              final t = reducedMotion ? 0.0 : Curves.easeInOut.transform(_bgCtrl.value);
-              return Positioned(
-                top: 120 - t * 14,
-                left: -12 * t,
-                right: -12 * t,
-                child: AspectRatio(
-                  aspectRatio: 2 / 3,
-                  child: child,
-                ),
-              );
-            },
-            child: Image.asset(
-              GameConstants.artPaths[65],
-              fit: BoxFit.cover,
+          // Full-bleed Splash hero artwork with subtle Ken Burns camera drift
+          ClipRect(
+            child: AnimatedBuilder(
+              animation: _bgCtrl,
+              builder: (context, child) {
+                final t = reducedMotion ? 0.0 : Curves.easeInOut.transform(_bgCtrl.value);
+                return Transform.translate(
+                  offset: Offset(0, -10.0 * t),
+                  child: Transform.scale(
+                    scale: 1.04 + 0.03 * t,
+                    child: child,
+                  ),
+                );
+              },
+              child: Image.asset(
+                GameConstants.artPaths[65],
+                fit: BoxFit.cover,
+                alignment: const Alignment(0, -0.1),
+              ),
             ),
           ),
 
@@ -74,14 +82,14 @@ class _StartScreenState extends State<StartScreen>
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Color(0xFF1B0936),
-                    Color(0xEE26104E),
+                    Color(0xEE1B0936),
+                    Color(0xB826104E),
                     Color(0x0026104E),
                     Color(0x00190A2B),
-                    Color(0xF5190A2B),
+                    Color(0xE8190A2B),
                     Color(0xFF11071E),
                   ],
-                  stops: [0.0, 0.13, 0.24, 0.72, 0.83, 1.0],
+                  stops: [0.0, 0.14, 0.28, 0.70, 0.85, 1.0],
                 ),
               ),
             ),
@@ -92,7 +100,7 @@ class _StartScreenState extends State<StartScreen>
 
           // Breathing Game Logo (63_logo)
           Positioned(
-            top: 24,
+            top: padding.top + (compact ? 10 : 22),
             left: 0,
             right: 0,
             child: IgnorePointer(
@@ -119,8 +127,8 @@ class _StartScreenState extends State<StartScreen>
                 },
                 child: Image.asset(
                   GameConstants.artPaths[63],
-                  width: 332,
-                  height: 214,
+                  width: logoWidth,
+                  height: logoHeight,
                   fit: BoxFit.contain,
                 ),
               ),
@@ -131,20 +139,20 @@ class _StartScreenState extends State<StartScreen>
           Positioned(
             left: 0,
             right: 0,
-            bottom: 48,
+            bottom: padding.bottom + (compact ? 26 : 44),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 FireButton(
                   label: 'PLAY',
                   width: 290,
-                  height: 68,
-                  fontSize: 26,
+                  height: compact ? 62 : 68,
+                  fontSize: compact ? 24 : 26,
                   borderRadius: 24,
                   shimmer: true,
                   onTap: widget.controller.enterLobbyFromStart,
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 const Text(
                   'DEVIL FIRE WAR   /   OFFLINE EDITION',
                   style: TextStyle(

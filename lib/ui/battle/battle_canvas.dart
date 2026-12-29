@@ -6,6 +6,150 @@ import '../../game/game_constants.dart';
 import '../../game/game_controller.dart';
 import '../../game/sprite_cache.dart';
 
+/// Computed layout geometry shared between [BattleScreen] and [SkyEffectsPainter]
+/// so arenas, controls, overlays, and flying effects align on any aspect ratio.
+class BattleLayoutMetrics {
+  final double screenWidth;
+  final double screenHeight;
+  final double safeTop;
+  final double safeBottom;
+  final double topBarContentHeight;
+  final double arenaLeft;
+  final double arenaWidth;
+  final double arenaHeight;
+  final double hpBarHeight;
+  final double rackHeight;
+  final double midAreaHeight;
+  final double gridSize;
+  final double bottomToolsHeight;
+  final bool compact;
+
+  const BattleLayoutMetrics({
+    required this.screenWidth,
+    required this.screenHeight,
+    required this.safeTop,
+    required this.safeBottom,
+    required this.topBarContentHeight,
+    required this.arenaLeft,
+    required this.arenaWidth,
+    required this.arenaHeight,
+    required this.hpBarHeight,
+    required this.rackHeight,
+    required this.midAreaHeight,
+    required this.gridSize,
+    required this.bottomToolsHeight,
+    required this.compact,
+  });
+
+  factory BattleLayoutMetrics.compute(Size screenSize, EdgeInsets padding) {
+    final safeTop = padding.top;
+    final safeBottom = padding.bottom;
+    final usableH = math.max(500.0, screenSize.height - safeTop - safeBottom);
+    final compact = usableH < 810.0;
+
+    final topBarContentH = usableH >= 900.0
+        ? GameConstants.topBarHeight
+        : (compact ? 54.0 : 58.0);
+    final hpBarH = compact ? 26.0 : GameConstants.hpBarHeight;
+    final rackH = compact ? 60.0 : GameConstants.rackHeight;
+    final gridSize = compact ? 156.0 : 178.0;
+    final midAreaH = compact ? 164.0 : GameConstants.midAreaHeight;
+    final bottomToolsH = compact ? 72.0 : GameConstants.bottomToolsHeight;
+
+    final lowerContentH = hpBarH + rackH + midAreaH + bottomToolsH;
+    final arenaH = math.max(
+      260.0,
+      screenSize.height - safeTop - topBarContentH - lowerContentH - safeBottom,
+    );
+
+    final playfieldW = math.min(screenSize.width, GameConstants.logicalWidth);
+    final arenaLeft = (screenSize.width - playfieldW) * 0.5;
+
+    return BattleLayoutMetrics(
+      screenWidth: screenSize.width,
+      screenHeight: screenSize.height,
+      safeTop: safeTop,
+      safeBottom: safeBottom,
+      topBarContentHeight: topBarContentH,
+      arenaLeft: arenaLeft,
+      arenaWidth: playfieldW,
+      arenaHeight: arenaH,
+      hpBarHeight: hpBarH,
+      rackHeight: rackH,
+      midAreaHeight: midAreaH,
+      gridSize: gridSize,
+      bottomToolsHeight: bottomToolsH,
+      compact: compact,
+    );
+  }
+
+  double get topBarTotalHeight => safeTop + topBarContentHeight;
+  double get arenaTop => topBarTotalHeight;
+  double get arenaBottom => arenaTop + arenaHeight;
+  double get sweepTop => arenaBottom + hpBarHeight;
+  double get rackCenterY => arenaBottom + hpBarHeight + rackHeight * 0.5;
+  double get storageTop =>
+      arenaBottom + hpBarHeight + rackHeight + (midAreaHeight - gridSize) * 0.5;
+  double get storageLeft => arenaLeft + (arenaWidth - gridSize) * 0.5;
+
+  Offset get walletCenter =>
+      Offset(arenaLeft + 64.0, safeTop + topBarContentHeight * 0.5);
+
+  Offset arenaToScreen(double logicalX, double logicalY) {
+    return Offset(
+      arenaLeft + (logicalX / GameConstants.logicalWidth) * arenaWidth,
+      arenaTop + (logicalY / GameConstants.arenaHeight) * arenaHeight,
+    );
+  }
+
+  Offset screenLocalToArenaLogical(Offset local) {
+    return Offset(
+      (local.dx / arenaWidth) * GameConstants.logicalWidth,
+      (local.dy / arenaHeight) * GameConstants.arenaHeight,
+    );
+  }
+
+  Offset slotCenter(int slotIndex) {
+    if (slotIndex < 5) {
+      final innerW = arenaWidth - 10.0;
+      final slotW = (innerW - 28.0) / 5.0;
+      final x = arenaLeft + 5.0 + slotIndex * (slotW + 7.0) + slotW * 0.5;
+      return Offset(x, rackCenterY);
+    }
+    final sIdx = slotIndex - 5;
+    final col = sIdx % 3;
+    final row = sIdx ~/ 3;
+    final spacing = compact ? 4.0 : 5.0;
+    final cell = (gridSize - spacing * 2.0) / 3.0;
+    final x = storageLeft + col * (cell + spacing) + cell * 0.5;
+    final y = storageTop + row * (cell + spacing) + cell * 0.5;
+    return Offset(x, y);
+  }
+}
+
+void _drawCoverImage(Canvas canvas, ui.Image img, Rect dst) {
+  final srcW = img.width.toDouble();
+  final srcH = img.height.toDouble();
+  final srcAspect = srcW / srcH;
+  final dstAspect = dst.width / dst.height;
+
+  Rect src;
+  if (srcAspect > dstAspect) {
+    final cropW = srcH * dstAspect;
+    src = Rect.fromLTWH((srcW - cropW) * 0.5, 0, cropW, srcH);
+  } else {
+    final cropH = srcW / dstAspect;
+    src = Rect.fromLTWH(0, (srcH - cropH) * 0.5, srcW, cropH);
+  }
+
+  canvas.drawImageRect(
+    img,
+    src,
+    dst,
+    Paint()..filterQuality = FilterQuality.medium,
+  );
+}
+
 class BattlefieldPainter extends CustomPainter {
   final GameController controller;
   final SpriteCache sprites;
@@ -22,17 +166,29 @@ class BattlefieldPainter extends CustomPainter {
 
     final sx = size.width / GameConstants.logicalWidth;
     final sy = size.height / GameConstants.arenaHeight;
+    final u = math.min(sx, sy).clamp(0.76, 1.08);
+    double px(double lx) => lx * sx;
+    double py(double ly) => ly * sy;
+
     canvas.save();
-    canvas.scale(sx, sy);
+    canvas.clipRect(Offset.zero & size);
 
     // 1. Arena background (67_field) + Era atmospheric tint
-    _drawBase(canvas, 67, 215, 251, 502, 502);
+    final fieldImg = sprites.getBase(67);
+    if (fieldImg != null) {
+      _drawCoverImage(canvas, fieldImg, Offset.zero & size);
+    }
     canvas.drawRect(
-      const Rect.fromLTWH(0, 0, 430, 502),
+      Offset.zero & size,
       Paint()..color = GameConstants.ageTints[controller.currentAgeIndex],
     );
 
+    final hudH = 30.0 * u;
+
     // 2. Five defense lanes with empty-lane red danger pulse & selected highlight
+    final laneTop = hudH;
+    final laneBottom = py(432.0);
+    final laneH = math.max(0.0, laneBottom - laneTop);
     for (int lane = 0; lane < 5; lane++) {
       final lx = GameConstants.laneX(lane);
       final hasEnemy = b.enemies.any((m) => m.lane == lane && m.hp > 0);
@@ -49,23 +205,27 @@ class BattlefieldPainter extends CustomPainter {
       } else {
         laneColor = const Color(0x08FFB346);
       }
-      canvas.drawRect(Rect.fromLTWH(lx - 42, 30, 84, 402), Paint()..color = laneColor);
+      canvas.drawRect(
+        Rect.fromLTWH(px(lx - 42), laneTop, 84 * sx, laneH),
+        Paint()..color = laneColor,
+      );
 
       // Lane dashed dividers
       if (lane < 4) {
         final divPaint = Paint()..color = const Color(0x55FFCB98);
-        for (double y = 40; y < 427; y += 17) {
-          canvas.drawRect(Rect.fromLTWH(lx + 42, y, 1.5, 8), divPaint);
+        final divX = px(lx + 42);
+        for (double y = laneTop + 10 * u; y < py(427.0); y += 17 * u) {
+          canvas.drawRect(Rect.fromLTWH(divX, y, 1.5 * u, 8 * u), divPaint);
         }
       }
 
       if (isDanger) {
-        _drawOutlinedText(canvas, '!', lx, 420, const Color(0xFFFFB54A), 24);
+        _drawOutlinedText(canvas, '!', px(lx), py(420.0), const Color(0xFFFFB54A), 24 * u);
       }
     }
 
     // 3. Ground coin drops
-    _drawCoinDrops(canvas, b);
+    _drawCoinDrops(canvas, b, sx, sy, u);
 
     // 4. Alive enemies + dying enemies
     final renderList = <EnemyEntity>[
@@ -73,62 +233,64 @@ class BattlefieldPainter extends CustomPainter {
       ...b.dying,
     ]..sort((a, c) => a.y.compareTo(c.y));
     for (final m in renderList) {
-      _drawEnemy(canvas, m, b);
+      _drawEnemy(canvas, m, b, sx, sy, u, hudH);
     }
 
     // 5. Impact sparks
     for (final q in b.sparks) {
       canvas.drawRect(
-        Rect.fromLTWH(q.x, q.y, 3.2, 3.2),
+        Rect.fromLTWH(px(q.x), py(q.y), 3.2 * u, 3.2 * u),
         Paint()..color = Color(q.colorValue),
       );
     }
 
     // 6. Wall battlements (5 segments) + Lane numbers + Guardian Hero
-    final shakeY = b.wallShake * 20.0;
+    final shakeY = b.wallShake * 20.0 * u;
     for (int lane = 0; lane < 5; lane++) {
       final lx = GameConstants.laneX(lane);
-      _drawBase(canvas, 62, lx, 463 + shakeY, 90, 58);
-      _drawOutlinedText(canvas, '${lane + 1}', lx, 478, const Color(0xFFFFE7B0), 14);
+      _drawBase(canvas, 62, px(lx), py(463.0) + shakeY, 90 * sx, 58 * u);
+      _drawOutlinedText(canvas, '${lane + 1}', px(lx), py(478.0), const Color(0xFFFFE7B0), 14 * u);
     }
-    _drawBase(canvas, 61, 215, 446 + shakeY * 0.4, 56, 56);
+    _drawBase(canvas, 61, px(215.0), py(446.0) + shakeY * 0.4, 56 * u, 56 * u);
 
     // 7. Weapon projectiles & counter-thrown bombs
     for (final o in b.shots) {
-      _drawProjectile(canvas, o, b);
+      _drawProjectile(canvas, o, b, sx, sy, u);
     }
 
     // 8. Bomb explosion shockwave rings
     for (final ring in b.blasts) {
-      final radius = (0.4 - ring.remaining) * 125.0;
+      final radius = (0.4 - ring.remaining) * 125.0 * u;
       canvas.drawCircle(
-        Offset(ring.x, ring.y),
+        Offset(px(ring.x), py(ring.y)),
         math.max(2.0, radius),
         Paint()
           ..color = const Color(0xFFFFBC40)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = math.max(1.0, 8.0 * ring.remaining),
+          ..strokeWidth = math.max(1.0, 8.0 * ring.remaining * u),
       );
     }
 
     // 9. Floating damage & coin pickup numbers
     for (final fx in b.fx) {
+      final fxX = px(fx.x);
+      final fxY = py(fx.y);
       if (fx.isCoin) {
-        _drawBase(canvas, 51, fx.x - 22, fx.y + 26 * fx.remaining - 6, 20, 20);
+        _drawBase(canvas, 51, fxX - 22 * u, fxY + (26 * fx.remaining - 6) * u, 20 * u, 20 * u);
       }
       _drawOutlinedText(
         canvas,
         fx.text,
-        fx.x,
-        fx.y - 14 + 30 * fx.remaining,
+        fxX,
+        fxY + (-14 + 30 * fx.remaining) * u,
         fx.isCoin ? const Color(0xFFFFDC55) : Colors.white,
-        16,
+        16 * u,
       );
     }
 
-    // 10. Top translucent battle wave status bar (height 30)
+    // 10. Top translucent battle wave status bar
     canvas.drawRect(
-      const Rect.fromLTWH(0, 0, 430, 30),
+      Rect.fromLTWH(0, 0, size.width, hudH),
       Paint()..color = const Color(0xCC140721),
     );
     String hudText;
@@ -147,46 +309,56 @@ class BattlefieldPainter extends CustomPainter {
       final left = b.remainingSpawns + b.enemies.length;
       hudText = '${b.mode.label}   ·   $left left';
     }
-    _drawOutlinedText(canvas, hudText, 215, 21, const Color(0xFFFFE88F), 15);
+    _drawOutlinedText(canvas, hudText, size.width * 0.5, hudH * 0.56, const Color(0xFFFFE88F), 15 * u);
 
     canvas.restore();
   }
 
-  void _drawCoinDrops(Canvas canvas, BattleState b) {
+  void _drawCoinDrops(Canvas canvas, BattleState b, double sx, double sy, double u) {
     final coinImg = sprites.getBase(51);
     for (final a in b.drops) {
-      final u = ((b.time - a.spawnedAt) / 0.37).clamp(0.0, 1.0);
-      final x = a.fromX + (a.targetX - a.fromX) * u;
-      final y = a.fromY + (a.targetY - a.fromY) * u - 37.0 * math.sin(u * math.pi);
-      a.currentX = x;
-      a.currentY = y;
+      final uAnim = ((b.time - a.spawnedAt) / 0.37).clamp(0.0, 1.0);
+      final lx = a.fromX + (a.targetX - a.fromX) * uAnim;
+      final ly = a.fromY + (a.targetY - a.fromY) * uAnim - 37.0 * math.sin(uAnim * math.pi);
+      a.currentX = lx;
+      a.currentY = ly;
 
+      final x = lx * sx;
+      final y = ly * sy;
       final pulse = math.sin(b.time * 3.0 + a.phase);
-      final r = 10.0 + pulse;
+      final r = (10.0 + pulse) * u;
 
       canvas.drawOval(
-        Rect.fromCenter(center: Offset(x, y + 8), width: 20, height: 8),
+        Rect.fromCenter(center: Offset(x, y + 8 * u), width: 20 * u, height: 8 * u),
         Paint()..color = const Color(0xBB1A091A),
       );
       if (coinImg != null) {
         _drawImageRect(
           canvas,
           coinImg,
-          Rect.fromCenter(center: Offset(x, y), width: r * 2, height: 20),
+          Rect.fromCenter(center: Offset(x, y), width: r * 2, height: 20 * u),
         );
       } else {
-        canvas.drawCircle(Offset(x, y), 9, Paint()..color = const Color(0xFFFFD54F));
+        canvas.drawCircle(Offset(x, y), 9 * u, Paint()..color = const Color(0xFFFFD54F));
       }
       if (pulse > 0.90) {
         final glint = Paint()..color = const Color(0xFFFFF9AC);
-        canvas.drawRect(Rect.fromLTWH(x + 4, y - 12, 1.8, 10), glint);
-        canvas.drawRect(Rect.fromLTWH(x, y - 8, 10, 1.8), glint);
+        canvas.drawRect(Rect.fromLTWH(x + 4 * u, y - 12 * u, 1.8 * u, 10 * u), glint);
+        canvas.drawRect(Rect.fromLTWH(x, y - 8 * u, 10 * u, 1.8 * u), glint);
       }
     }
   }
 
-  void _drawEnemy(Canvas canvas, EnemyEntity m, BattleState b) {
-    final s = m.size;
+  void _drawEnemy(
+    Canvas canvas,
+    EnemyEntity m,
+    BattleState b,
+    double sx,
+    double sy,
+    double u,
+    double hudH,
+  ) {
+    final s = m.size * u;
     final isAir = GameConstants.airEnemyIds.contains(m.id);
     final isBoss = m.id >= 40 && m.id <= 44;
     final t = b.time * (isBoss ? 5.0 : isAir ? 7.0 : 9.0) + m.phase;
@@ -200,13 +372,16 @@ class BattlefieldPainter extends CustomPainter {
     final flashAmt = math.max(0.0, m.flash * 5.0);
     final fade = m.fade > 0 ? (m.fade / 0.44).clamp(0.0, 1.0) : 1.0;
 
-    final dy = m.fade > 0
-        ? (1.0 - fade) * 24.0
-        : isAir
-            ? math.sin(t * 0.87) * 7.0
-            : -math.sin(t).abs() * 3.0;
-    final x = m.x + math.sin(t) * (isAir ? 4.0 : 2.0);
-    final y = m.y + dy + contact * 12.0 - wind * 12.0 - flashAmt * 6.0;
+    final dy = (m.fade > 0
+            ? (1.0 - fade) * 24.0
+            : isAir
+                ? math.sin(t * 0.87) * 7.0
+                : -math.sin(t).abs() * 3.0) *
+        u;
+    final baseX = m.x * sx;
+    final baseY = m.y * sy;
+    final x = baseX + math.sin(t) * (isAir ? 4.0 : 2.0) * u;
+    final y = baseY + dy + (contact * 12.0 - wind * 12.0 - flashAmt * 6.0) * u;
 
     int frame = (t * 1.4).floor() % 8;
     if (m.attacking) {
@@ -236,8 +411,8 @@ class BattlefieldPainter extends CustomPainter {
     // Ground shadow
     canvas.drawOval(
       Rect.fromCenter(
-        center: Offset(m.x, m.y + s * 0.43),
-        width: s * (0.74 + dy * 0.006),
+        center: Offset(baseX, baseY + s * 0.43),
+        width: s * (0.74 + (dy / u) * 0.006),
         height: s * 0.17,
       ),
       Paint()..color = const Color(0x88090216),
@@ -247,14 +422,14 @@ class BattlefieldPainter extends CustomPainter {
     if (isBoss) {
       canvas.drawOval(
         Rect.fromCenter(
-          center: Offset(x, m.y + s * 0.40),
+          center: Offset(x, baseY + s * 0.40),
           width: s * (0.96 + wind * 0.44),
           height: s * 0.23,
         ),
         Paint()
           ..color = GameConstants.bossAuraColors[(m.id - 40).clamp(0, 4)]
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.4,
+          ..strokeWidth = 2.4 * u,
       );
     }
 
@@ -302,12 +477,28 @@ class BattlefieldPainter extends CustomPainter {
     }
 
     if (isCast) {
-      _drawBase(canvas, 54, 32, -14 - wind * 38, 26 + 7 * wind, 26 + 7 * wind, angle: wind);
+      _drawBase(
+        canvas,
+        54,
+        32 * u,
+        (-14 - wind * 38) * u,
+        (26 + 7 * wind) * u,
+        (26 + 7 * wind) * u,
+        angle: wind,
+      );
     }
 
     // Stuck weapons attached to enemy body
     for (final st in m.stuck) {
-      _drawBase(canvas, st.artIndex, st.offsetX, s * 0.18, 29, 29, angle: st.offsetX / 45.0 - 0.76);
+      _drawBase(
+        canvas,
+        st.artIndex,
+        st.offsetX * u,
+        s * 0.18,
+        29 * u,
+        29 * u,
+        angle: st.offsetX / 45.0 - 0.76,
+      );
     }
 
     canvas.restore();
@@ -318,35 +509,45 @@ class BattlefieldPainter extends CustomPainter {
 
     // Enemy HP bar
     if (m.fade <= 0) {
-      final barY = math.max(32.0, y - s * 0.51 - 6.0);
+      final barY = math.max(hudH + 2.0, y - s * 0.51 - 6.0 * u);
       final ratio = (m.hp / m.maxHp).clamp(0.0, 1.0);
+      final barH = 6.5 * u;
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTWH(x - s / 2, barY, s, 6.5),
-          const Radius.circular(3),
+          Rect.fromLTWH(x - s / 2, barY, s, barH),
+          Radius.circular(3 * u),
         ),
         Paint()..color = const Color(0xFF230B17),
       );
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTWH(x - s / 2 + 0.5, barY + 0.5, math.max(0.0, (s - 1) * ratio), 5.5),
-          const Radius.circular(3),
+          Rect.fromLTWH(x - s / 2 + 0.5, barY + 0.5, math.max(0.0, (s - 1) * ratio), math.max(1.0, barH - 1.0)),
+          Radius.circular(3 * u),
         ),
         Paint()..color = isBoss ? const Color(0xFFFFA028) : const Color(0xFFF94245),
       );
     }
   }
 
-  void _drawProjectile(Canvas canvas, ProjectileEntity o, BattleState b) {
+  void _drawProjectile(
+    Canvas canvas,
+    ProjectileEntity o,
+    BattleState b,
+    double sx,
+    double sy,
+    double u,
+  ) {
     if (o.isBomb) {
       final t = o.bombProgress;
       final targetY = b.enemies.isNotEmpty ? b.enemies.first.y : 95.0;
-      final px = o.x + (215.0 - o.x) * t;
-      final py = 457.0 + (targetY - 457.0) * t - 105.0 * math.sin(t * math.pi);
-      _drawBase(canvas, 54, px, py, 38, 38, angle: t * 7.0);
+      final px = (o.x + (215.0 - o.x) * t) * sx;
+      final py = (457.0 + (targetY - 457.0) * t - 105.0 * math.sin(t * math.pi)) * sy;
+      _drawBase(canvas, 54, px, py, 38 * u, 38 * u, angle: t * 7.0);
       return;
     }
 
+    final ox = o.x * sx;
+    final oy = o.y * sy;
     final isAxe = GameConstants.spinningWeaponTiers.contains(o.tier);
     final isFire = o.tier > 15 || o.tier == 7;
     final isFrost = o.tier > 9 && !isFire;
@@ -361,9 +562,9 @@ class BattlefieldPainter extends CustomPainter {
 
     // Tapered glowing motion trail
     final trail = Path()
-      ..moveTo(o.x - 5.5, o.y)
-      ..lineTo(o.x + 5.5, o.y)
-      ..lineTo(o.x + arc * 6.0, o.y + 59.0)
+      ..moveTo(ox - 5.5 * u, oy)
+      ..lineTo(ox + 5.5 * u, oy)
+      ..lineTo(ox + arc * 6.0 * u, oy + 59.0 * u)
       ..close();
     canvas.drawPath(
       trail,
@@ -372,33 +573,33 @@ class BattlefieldPainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [col, col.withValues(alpha: 0.0)],
-        ).createShader(Rect.fromLTWH(o.x - 8, o.y, 16, 61)),
+        ).createShader(Rect.fromLTWH(ox - 8 * u, oy, 16 * u, 61 * u)),
     );
 
     if (isAxe) {
       canvas.drawArc(
-        Rect.fromCircle(center: Offset(o.x, o.y), radius: 19),
+        Rect.fromCircle(center: Offset(ox, oy), radius: 19 * u),
         rot - 2.0,
         2.0,
         false,
         Paint()
           ..color = col.withValues(alpha: 0.8)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.2,
+          ..strokeWidth = 2.2 * u,
       );
     }
 
     // Soft aura glow behind weapon projectile
     canvas.drawCircle(
-      Offset(o.x, o.y),
-      18,
+      Offset(ox, oy),
+      18 * u,
       Paint()
         ..color = col.withValues(alpha: 0.28)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
     );
 
-    final sz = 36.0 + arc * 10.0;
-    _drawBase(canvas, o.tier - 1, o.x, o.y, sz, sz, angle: rot);
+    final sz = (36.0 + arc * 10.0) * u;
+    _drawBase(canvas, o.tier - 1, ox, oy, sz, sz, angle: rot);
   }
 
   void _drawBase(
@@ -488,21 +689,20 @@ class VaultFieldPainter extends CustomPainter {
 
     final sx = size.width / GameConstants.logicalWidth;
     final sy = size.height / GameConstants.arenaHeight;
+    final u = math.min(sx, sy).clamp(0.76, 1.08);
+    double px(double lx) => lx * sx;
+    double py(double ly) => ly * sy;
+
     canvas.save();
-    canvas.scale(sx, sy);
+    canvas.clipRect(Offset.zero & size);
 
     // Arena ground + Era tint
     final field = sprites.getBase(67);
     if (field != null) {
-      canvas.drawImageRect(
-        field,
-        Rect.fromLTWH(0, 0, field.width.toDouble(), field.height.toDouble()),
-        const Rect.fromLTWH(-36, 0, 502, 502),
-        Paint()..filterQuality = FilterQuality.medium,
-      );
+      _drawCoverImage(canvas, field, Offset.zero & size);
     }
     canvas.drawRect(
-      const Rect.fromLTWH(0, 0, 430, 502),
+      Offset.zero & size,
       Paint()..color = GameConstants.ageTints[controller.currentAgeIndex],
     );
 
@@ -513,13 +713,13 @@ class VaultFieldPainter extends CustomPainter {
     for (final z in v.chests) {
       final dtMs = z.wrongShakeElapsed * 1000.0;
       final shake = dtMs < 270.0
-          ? math.sin(dtMs * 0.088) * 5.0 * (1.0 - dtMs / 270.0)
+          ? math.sin(dtMs * 0.088) * 5.0 * (1.0 - dtMs / 270.0) * u
           : 0.0;
       canvas.save();
-      canvas.translate(z.x + shake, z.y);
+      canvas.translate(px(z.x) + shake, py(z.y));
 
       canvas.drawOval(
-        Rect.fromCenter(center: const Offset(0, 21), width: 58, height: 16),
+        Rect.fromCenter(center: Offset(0, 21 * u), width: 58 * u, height: 16 * u),
         Paint()..color = const Color(0xA613051F),
       );
 
@@ -528,18 +728,18 @@ class VaultFieldPainter extends CustomPainter {
           canvas.drawImageRect(
             coinPileImg,
             Rect.fromLTWH(0, 0, coinPileImg.width.toDouble(), coinPileImg.height.toDouble()),
-            const Rect.fromLTWH(-23, -23, 46, 38),
+            Rect.fromLTWH(-23 * u, -23 * u, 46 * u, 38 * u),
             Paint()..filterQuality = FilterQuality.medium,
           );
         }
-        _paintText(canvas, '+${z.value}', 0, 26);
+        _paintText(canvas, '+${z.value}', 0, 26 * u, 15 * u);
       } else {
         canvas.rotate(z.angle);
         if (chestImg != null) {
           canvas.drawImageRect(
             chestImg,
             Rect.fromLTWH(0, 0, chestImg.width.toDouble(), chestImg.height.toDouble()),
-            const Rect.fromLTWH(-31, -31, 62, 62),
+            Rect.fromLTWH(-31 * u, -31 * u, 62 * u, 62 * u),
             Paint()..filterQuality = FilterQuality.medium,
           );
         }
@@ -551,11 +751,11 @@ class VaultFieldPainter extends CustomPainter {
     final wallImg = sprites.getBase(62);
     if (wallImg != null) {
       for (int lane = 0; lane < 5; lane++) {
-        final lx = GameConstants.laneX(lane);
+        final lx = px(GameConstants.laneX(lane));
         canvas.drawImageRect(
           wallImg,
           Rect.fromLTWH(0, 0, wallImg.width.toDouble(), wallImg.height.toDouble()),
-          Rect.fromLTWH(lx - 45, 434, 90, 58),
+          Rect.fromCenter(center: Offset(lx, py(463.0)), width: 90 * sx, height: 58 * u),
           Paint()..filterQuality = FilterQuality.medium,
         );
       }
@@ -565,7 +765,7 @@ class VaultFieldPainter extends CustomPainter {
       canvas.drawImageRect(
         heroImg,
         Rect.fromLTWH(0, 0, heroImg.width.toDouble(), heroImg.height.toDouble()),
-        const Rect.fromLTWH(187, 418, 56, 56),
+        Rect.fromCenter(center: Offset(px(215.0), py(446.0)), width: 56 * u, height: 56 * u),
         Paint()..filterQuality = FilterQuality.medium,
       );
     }
@@ -573,12 +773,12 @@ class VaultFieldPainter extends CustomPainter {
     canvas.restore();
   }
 
-  void _paintText(Canvas canvas, String txt, double x, double y) {
+  void _paintText(Canvas canvas, String txt, double x, double y, double fontSize) {
     final s = TextPainter(
       text: TextSpan(
         text: txt,
         style: TextStyle(
-          fontSize: 15,
+          fontSize: fontSize,
           fontWeight: FontWeight.w900,
           foreground: Paint()
             ..style = PaintingStyle.stroke
@@ -591,10 +791,10 @@ class VaultFieldPainter extends CustomPainter {
     final f = TextPainter(
       text: TextSpan(
         text: txt,
-        style: const TextStyle(
-          fontSize: 15,
+        style: TextStyle(
+          fontSize: fontSize,
           fontWeight: FontWeight.w900,
-          color: Color(0xFFFFE18A),
+          color: const Color(0xFFFFE18A),
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -608,32 +808,34 @@ class VaultFieldPainter extends CustomPainter {
   bool shouldRepaint(covariant VaultFieldPainter oldDelegate) => true;
 }
 
-/// Full-canvas 430x932 overlay for parabolic flying boss bombs, slot explosions, and flying coins.
+/// Full-screen overlay for parabolic flying boss bombs, slot explosions, and flying coins.
 class SkyEffectsPainter extends CustomPainter {
   final GameController controller;
   final SpriteCache sprites;
+  final BattleLayoutMetrics metrics;
 
-  SkyEffectsPainter({required this.controller, required this.sprites});
+  SkyEffectsPainter({
+    required this.controller,
+    required this.sprites,
+    required this.metrics,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
     final b = controller.battle;
     if (b == null) return;
 
-    final sx = size.width / GameConstants.logicalWidth;
-    final sy = size.height / GameConstants.logicalHeight;
-    canvas.save();
-    canvas.scale(sx, sy);
-
     // 1. Falling bombs with shrinking warning rings
     final bombImg = sprites.getBase(54);
     for (final a in b.fallingBombs) {
       final t = a.progress.clamp(0.0, 1.0);
-      final x = a.startX + (a.destX - a.startX) * t + 55.0 * math.sin(t * math.pi);
-      final y = a.startY + (a.destY - a.startY) * t * t - 90.0 * math.sin(t * math.pi);
+      final start = metrics.arenaToScreen(a.startX, a.startY - GameConstants.topBarHeight);
+      final dest = metrics.slotCenter(a.slotIndex);
+      final x = start.dx + (dest.dx - start.dx) * t + 55.0 * math.sin(t * math.pi);
+      final y = start.dy + (dest.dy - start.dy) * t * t - 90.0 * math.sin(t * math.pi);
 
       canvas.drawCircle(
-        Offset(a.destX, a.destY),
+        dest,
         math.max(6.0, 31.0 - 14.0 * t),
         Paint()
           ..color = const Color(0xFFFF9326)
@@ -665,16 +867,11 @@ class SkyEffectsPainter extends CustomPainter {
     // 2. Slot explosion bursts
     for (final burst in b.slotBursts) {
       final u = (burst.elapsed / burst.duration).clamp(0.0, 1.0);
-      final cx = burst.slotIndex < 5
-          ? GameConstants.laneX(burst.slotIndex)
-          : 154.0 + ((burst.slotIndex - 5) % 3) * 61.0;
-      final cy = burst.slotIndex < 5
-          ? 627.0
-          : 694.0 + ((burst.slotIndex - 5) ~/ 3) * 61.0;
+      final center = metrics.slotCenter(burst.slotIndex);
       final r = 12.0 + 48.0 * math.sin(u * math.pi * 0.85);
       final alpha = (1.0 - u).clamp(0.0, 1.0);
       canvas.drawCircle(
-        Offset(cx, cy),
+        center,
         r,
         Paint()
           ..shader = RadialGradient(
@@ -685,20 +882,21 @@ class SkyEffectsPainter extends CustomPainter {
               Colors.transparent,
             ],
             stops: const [0.0, 0.25, 0.58, 1.0],
-          ).createShader(Rect.fromCircle(center: Offset(cx, cy), radius: r)),
+          ).createShader(Rect.fromCircle(center: center, radius: r)),
       );
     }
 
     // 3. Flying collected coins arcing toward top-left wallet pill
     final coinImg = sprites.getBase(51);
+    final dest = metrics.walletCenter;
     for (final c in b.flyingCoins) {
       final u = (c.elapsed / c.duration).clamp(0.0, 1.0);
       final inv = 1.0 - u;
-      // Quadratic bezier to wallet (~64, 31)
-      const destX = 64.0;
-      const destY = 31.0;
-      final x = inv * inv * c.startX + 2 * inv * u * c.ctrlX + u * u * destX;
-      final y = inv * inv * c.startY + 2 * inv * u * c.ctrlY + u * u * destY;
+      final start = metrics.arenaToScreen(c.startX, c.startY - GameConstants.topBarHeight);
+      final ctrlX = start.dx + (dest.dx - start.dx) * 0.35 + math.sin(c.id * 3.8) * 38.0;
+      final ctrlY = start.dy + (dest.dy - start.dy) * 0.42 - 28.0;
+      final x = inv * inv * start.dx + 2 * inv * u * ctrlX + u * u * dest.dx;
+      final y = inv * inv * start.dy + 2 * inv * u * ctrlY + u * u * dest.dy;
       final sz = 24.0 * (0.75 + 0.35 * math.sin(u * math.pi));
 
       if (coinImg != null) {
@@ -710,8 +908,6 @@ class SkyEffectsPainter extends CustomPainter {
         );
       }
     }
-
-    canvas.restore();
   }
 
   @override

@@ -3,7 +3,11 @@ import 'package:devil_fire_war/game/audio_service.dart';
 import 'package:devil_fire_war/game/game_constants.dart';
 import 'package:devil_fire_war/game/game_controller.dart';
 import 'package:devil_fire_war/main.dart';
+import 'package:devil_fire_war/ui/screens/battle_screen.dart';
+import 'package:devil_fire_war/ui/screens/lobby_screen.dart';
+import 'package:devil_fire_war/ui/screens/start_screen.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -342,6 +346,97 @@ void main() {
         expect(find.textContaining('AD'), findsNothing);
         controller.closeModal();
         await tester.pump(const Duration(milliseconds: 100));
+      }
+    });
+
+    testWidgets('Full-screen edge-to-edge adaptation across mobile & tablet sizes without side black bars', (tester) async {
+      final devices = <({String name, Size size, FakeViewPadding padding})>[
+        (
+          name: 'iPhone SE (16:9)',
+          size: const Size(375, 667),
+          padding: const FakeViewPadding(top: 20),
+        ),
+        (
+          name: 'iPhone 15 (19.5:9 + Dynamic Island)',
+          size: const Size(393, 852),
+          padding: const FakeViewPadding(top: 59, bottom: 34),
+        ),
+        (
+          name: 'iPhone 15 Pro Max (430x932 + Insets)',
+          size: const Size(430, 932),
+          padding: const FakeViewPadding(top: 59, bottom: 34),
+        ),
+        (
+          name: 'Android Tall (21:9)',
+          size: const Size(360, 840),
+          padding: const FakeViewPadding(top: 32, bottom: 16),
+        ),
+        (
+          name: 'iPad Portrait (3:4)',
+          size: const Size(768, 1024),
+          padding: const FakeViewPadding(top: 24, bottom: 20),
+        ),
+      ];
+
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetPadding();
+        tester.view.resetViewPadding();
+      });
+
+      for (final dev in devices) {
+        SharedPreferences.setMockInitialValues({});
+        final controller = _createTestController();
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = dev.size;
+        tester.view.padding = dev.padding;
+        tester.view.viewPadding = dev.padding;
+
+        await tester.pumpWidget(DevilFireWarApp(controller: controller));
+        await tester.pump(const Duration(milliseconds: 100));
+
+        // 1. StartScreen covers full viewport edge-to-edge (no black bars)
+        final startRect = tester.getRect(find.byType(StartScreen));
+        expect(startRect.left, closeTo(0.0, 0.5), reason: '${dev.name} Start left');
+        expect(startRect.top, closeTo(0.0, 0.5), reason: '${dev.name} Start top');
+        expect(startRect.width, closeTo(dev.size.width, 0.5), reason: '${dev.name} Start width');
+        expect(startRect.height, closeTo(dev.size.height, 0.5), reason: '${dev.name} Start height');
+
+        // 2. LobbyScreen covers full viewport edge-to-edge
+        controller.enterLobbyFromStart();
+        await tester.pump(const Duration(milliseconds: 100));
+        final lobbyRect = tester.getRect(find.byType(LobbyScreen));
+        expect(lobbyRect.left, closeTo(0.0, 0.5), reason: '${dev.name} Lobby left');
+        expect(lobbyRect.width, closeTo(dev.size.width, 0.5), reason: '${dev.name} Lobby width');
+        expect(lobbyRect.height, closeTo(dev.size.height, 0.5), reason: '${dev.name} Lobby height');
+
+        // 3. BattleScreen covers full viewport edge-to-edge
+        controller.startBattle();
+        await tester.pump(const Duration(milliseconds: 100));
+        final battleRect = tester.getRect(find.byType(BattleScreen));
+        expect(battleRect.left, closeTo(0.0, 0.5), reason: '${dev.name} Battle left');
+        expect(battleRect.width, closeTo(dev.size.width, 0.5), reason: '${dev.name} Battle width');
+        expect(battleRect.height, closeTo(dev.size.height, 0.5), reason: '${dev.name} Battle height');
+
+        // 4. Vault screen renders cleanly & touch coordinates align on every size
+        controller.startTrial(wave: 10, openVaultDirectly: true);
+        await tester.pump(const Duration(milliseconds: 100));
+        final vaultRect = tester.getRect(find.byType(BattleScreen));
+        expect(vaultRect.width, closeTo(dev.size.width, 0.5), reason: '${dev.name} Vault width');
+        expect(vaultRect.height, closeTo(dev.size.height, 0.5), reason: '${dev.name} Vault height');
+
+        // 5. Modal renders cleanly within safe viewport without overflow
+        controller.goHome();
+        controller.openWheel();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text('Rift Wheel'), findsOneWidget);
+        controller.closeModal();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        // Cleanly unmount before next device
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
       }
     });
   });

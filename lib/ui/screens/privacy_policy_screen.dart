@@ -269,17 +269,17 @@ class _PrivacyPolicyScreenState extends State<PrivacyPolicyScreen> {
               block(
                 '1',
                 'Overview',
-                'Devil Fire War is an offline, single-player iOS game with no account registration, no in-app purchases, and no third-party advertising.',
+                'Devil Fire War is a single-player iOS defense game that requires no account registration, displays no third-party in-game ads, and saves your progress locally on your device.',
               ),
               block(
                 '2',
-                'Data Collection & Advertising Identifier',
-                'Devil Fire War does not collect, store on external servers, sell, or share personal data, and does not request or collect the Advertising Identifier (IDFA).',
+                'Data Collection, Attribution SDK & IDFA',
+                'The iOS app integrates the Meta (Facebook) SDK (FacebookCore) for optional install attribution and campaign measurement with automatic logging and IDFA collection disabled by default. IDFA is only accessed if attribution is active and you grant permission via Apple App Tracking Transparency (ATT). You can change this anytime in iOS Settings > Privacy & Security > Tracking.',
               ),
               block(
                 '3',
                 'Local Device Storage',
-                'All game progress, weapons, wall level, coin balance, coin records, and preferences are stored solely on your local device. Deleting the app removes all local data.',
+                'All game progress, weapons, wall level, coin balance, coin records, and preferences are stored locally on your device. Deleting the app removes all local data.',
               ),
               block(
                 '4',
